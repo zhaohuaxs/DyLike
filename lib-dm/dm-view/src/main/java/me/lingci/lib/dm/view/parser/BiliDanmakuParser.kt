@@ -33,9 +33,12 @@ import me.lingci.lib.base.util.WeightedRandomSelector
 import me.lingci.lib.dm.view.common.DmInitializer
 import me.lingci.lib.dm.view.entity.DmLoadOptions
 import me.lingci.lib.dm.view.entity.DmStyleExtend
+import me.lingci.lib.dm.view.util.DanmakuXmlSanitizer
+import me.lingci.lib.dm.view.util.XmlConverter
 import org.json.JSONArray
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
+import java.io.ByteArrayInputStream
 
 open class BiliDanmakuParser : BaseDanmakuParser {
 
@@ -76,16 +79,17 @@ open class BiliDanmakuParser : BaseDanmakuParser {
         if (mDataSource != null) {
             val source = mDataSource as AndroidFileSource
             try {
-                source.data()?.use { stream ->
-                    val factory = XmlPullParserFactory.newInstance().apply {
-                        isNamespaceAware = true
-                    }
-                    val parser = factory.newPullParser().apply {
-                        setInput(stream, "utf-8")
-                    }
-                    return xmlContentHandle(parser)
+                val bytes = source.data()?.use { it.readBytes() } ?: return null
+                val xml = DanmakuXmlSanitizer.prepare(
+                    bytes.toString(Charsets.UTF_8),
+                    XmlConverter.parseMode,
+                )
+                return try {
+                    parseXml(xml.toByteArray(Charsets.UTF_8), failOnError = true)
+                } catch (e: Exception) {
+                    Log.d(this, "parse", e)
+                    parseXml(xml.toByteArray(Charsets.UTF_8), failOnError = false)
                 }
-
             } catch (e: Exception) {
                 Log.d(this, "parse", e)
             }
@@ -93,7 +97,17 @@ open class BiliDanmakuParser : BaseDanmakuParser {
         return null
     }
 
-    private fun xmlContentHandle(parser: XmlPullParser): Danmakus {
+    private fun parseXml(bytes: ByteArray, failOnError: Boolean): Danmakus {
+        val factory = XmlPullParserFactory.newInstance().apply {
+            isNamespaceAware = true
+        }
+        val parser = factory.newPullParser().apply {
+            setInput(ByteArrayInputStream(bytes), "utf-8")
+        }
+        return xmlContentHandle(parser, failOnError)
+    }
+
+    private fun xmlContentHandle(parser: XmlPullParser, failOnError: Boolean = false): Danmakus {
         var eventType = parser.eventType
         val result = Danmakus(IDanmakus.ST_BY_TIME, false, mContext.baseComparator)
         val mergeTime = 8000
@@ -167,7 +181,7 @@ open class BiliDanmakuParser : BaseDanmakuParser {
                             }
                         }
                     }
-                    XmlPullParser.TEXT -> {
+                    XmlPullParser.TEXT, XmlPullParser.CDSECT -> {
                         if (danmaku != null) {
                             var text = parser.text.trim()
                             if (text.isNotBlank()) {
@@ -231,6 +245,9 @@ open class BiliDanmakuParser : BaseDanmakuParser {
         } catch (e: Exception) {
             Log.d(this, "load", danmakuMap.size)
             Log.d(this, "xmlContentHandle", e)
+            if (failOnError) {
+                throw e
+            }
         }
         if (mLoadOptions.mergeContent) {
             val iterator = danmakuMap.entries.iterator()

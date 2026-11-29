@@ -11,6 +11,7 @@ import me.lingci.lib.dm.view.entity.xml.DmData
 import me.lingci.lib.dm.view.entity.xml.DmItem
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStreamWriter
@@ -24,144 +25,174 @@ object XmlConverter {
 
     private const val XML_HEADER = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
 
-    fun fromXmlStr(xmlStr: String): DmData {
-        val factory = XmlPullParserFactory.newInstance()
-        val parser = factory.newPullParser().apply {
-            setInput(StringReader(xmlStr))
+    @Volatile
+    var parseMode: XmlParseMode = XmlParseMode.LENIENT
+
+    @JvmOverloads
+    fun fromXmlStr(
+        xmlStr: String,
+        mode: XmlParseMode = parseMode,
+        requireComplete: Boolean = false,
+    ): DmData {
+        val xml = DanmakuXmlSanitizer.prepare(xmlStr, mode)
+        val parser = XmlPullParserFactory.newInstance().newPullParser().apply {
+            setInput(StringReader(xml))
         }
-        return processFromXml(parser)
+        return processFromXml(parser, requireComplete)
     }
 
-    fun fromXmlFile(path: String): DmData {
-        return fromXmlFile(File(path))
+    @JvmOverloads
+    fun fromXmlFile(path: String, mode: XmlParseMode = parseMode): DmData {
+        return fromXmlFile(File(path), mode)
     }
 
-    fun fromXmlFile(file: File): DmData {
+    @JvmOverloads
+    fun fromXmlFile(file: File, mode: XmlParseMode = parseMode): DmData {
         if (file.notExists() || file.canRead().not()) {
             return DmData()
         }
-        return fromXmlInput(file.inputStream())
+        return fromXmlInput(file.inputStream(), mode)
     }
 
-    fun fromXmlInput(inputStream: InputStream): DmData {
-        val factory = XmlPullParserFactory.newInstance()
-        val parser = factory.newPullParser().apply {
-            setInput(inputStream, null)
+    @JvmOverloads
+    fun fromXmlInput(
+        inputStream: InputStream,
+        mode: XmlParseMode = parseMode,
+        requireComplete: Boolean = false,
+    ): DmData = inputStream.use { stream ->
+        if (mode == XmlParseMode.STRICT) {
+            val parser = XmlPullParserFactory.newInstance().newPullParser().apply {
+                setInput(stream, null)
+            }
+            processFromXml(parser, requireComplete)
+        } else {
+            fromXmlStr(decodeXml(stream.readBytes()), mode, requireComplete)
         }
-        return processFromXml(parser)
     }
 
-    private fun processFromXml(parser: XmlPullParser): DmData {
+    private fun decodeXml(bytes: ByteArray): String {
+        val charset = when {
+            bytes.size >= 3 && bytes[0] == 0xEF.toByte() &&
+                bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> StandardCharsets.UTF_8
+            bytes.size >= 2 && bytes[0] == 0xFF.toByte() &&
+                bytes[1] == 0xFE.toByte() -> StandardCharsets.UTF_16LE
+            bytes.size >= 2 && bytes[0] == 0xFE.toByte() &&
+                bytes[1] == 0xFF.toByte() -> StandardCharsets.UTF_16BE
+            bytes.size >= 4 && bytes[0] == 0.toByte() && bytes[1] == '<'.code.toByte() &&
+                bytes[2] == 0.toByte() -> StandardCharsets.UTF_16BE
+            bytes.size >= 4 && bytes[0] == '<'.code.toByte() && bytes[1] == 0.toByte() &&
+                bytes[2] == '?'.code.toByte() -> StandardCharsets.UTF_16LE
+            else -> StandardCharsets.UTF_8
+        }
+        return String(bytes, charset).removePrefix("\uFEFF")
+    }
+
+    private fun processFromXml(parser: XmlPullParser, failOnError: Boolean): DmData {
         val data = DmData()
         val list = mutableListOf<DmItem>()
+        val content = StringBuilder()
+        var style = ""
+        var extend: String? = ""
+        var depth = 0
         try {
-            var currentTag = ""
-            var p = ""
-            var s = ""
-            while (parser.eventType != XmlPullParser.END_DOCUMENT) {
-                when (parser.next()) {
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                when (event) {
                     XmlPullParser.START_TAG -> {
-                        currentTag = parser.name
-                        when (currentTag) {
-                            DmInitializer.DANMAKU_TAG_D -> {
-                                for (i in 0 until parser.attributeCount) {
-                                    when(parser.getAttributeName(i)) {
-                                        DmInitializer.DANMAKU_ATTR_P -> p = parser.getAttributeValue(i)
-                                        DmInitializer.DANMAKU_ATTR_S -> s = parser.getAttributeValue(i)
-                                        else -> {}
-                                    }
+                        val tag = parser.name.orEmpty().lowercase()
+                        if (depth > 0) {
+                            depth++
+                        } else {
+                            when (tag) {
+                                DmInitializer.DANMAKU_TAG_D -> {
+                                    style = attribute(parser, DmInitializer.DANMAKU_ATTR_P).orEmpty()
+                                    extend = attribute(parser, DmInitializer.DANMAKU_ATTR_S)
+                                    content.setLength(0)
+                                    depth = 1
                                 }
-                                //p = parser.getAttributeValue(null, "p")
-                                //s = parser.getAttributeValue(null, "s")
+
+                                DmInitializer.DANMAKU_TAG_CHAT_SERVER, "server" ->
+                                    data.chatServer = readText(parser)
+                                DmInitializer.DANMAKU_TAG_CHATID, "id" ->
+                                    data.chatId = readText(parser)
+                                DmInitializer.DANMAKU_TAG_MISSION ->
+                                    data.mission = readText(parser)
+                                DmInitializer.DANMAKU_TAG_MAXLIMIT ->
+                                    data.maxLimit = readText(parser)
+                                DmInitializer.DANMAKU_TAG_MAXCOUNT ->
+                                    data.maxCount = readText(parser).toIntOrNull() ?: 0
+                                DmInitializer.DANMAKU_TAG_SOURCE ->
+                                    data.source = readText(parser)
                             }
                         }
                     }
 
-                    XmlPullParser.TEXT -> {
-                        if (parser.text.isNullOrBlank()) {
-                            continue
-                        }
-                        when (currentTag) {
-                            DmInitializer.DANMAKU_TAG_CHAT_SERVER -> data.chatServer = parser.text
-                            DmInitializer.DANMAKU_TAG_CHATID -> data.chatId = parser.text
-                            DmInitializer.DANMAKU_TAG_MISSION -> data.mission = parser.text
-                            DmInitializer.DANMAKU_TAG_MAXLIMIT -> data.maxLimit = parser.text
-                            DmInitializer.DANMAKU_TAG_MAXCOUNT -> data.maxCount =
-                                if (parser.text.isNullOrBlank()) 0 else parser.text.toInt()
-                            DmInitializer.DANMAKU_TAG_SOURCE -> data.source = parser.text
-                            DmInitializer.DANMAKU_TAG_D -> {
-                                if (p.isNotBlank()) {
-                                    list.add(
-                                        DmItem(
-                                            content = parser.text.decodeDm(), style = p, extend = s
-                                        )
-                                    )
-                                }
-                            }
+                    XmlPullParser.TEXT, XmlPullParser.CDSECT -> {
+                        if (depth > 0) {
+                            content.append(parser.text.orEmpty())
                         }
                     }
 
                     XmlPullParser.END_TAG -> {
-                        currentTag = ""
-                        p = ""
-                        s = ""
+                        if (depth > 0) {
+                            depth--
+                            if (depth == 0) {
+                                if (style.isNotBlank()) {
+                                    list.add(
+                                        DmItem(
+                                            content = content.toString().trim { it <= ' ' }.decodeDm(),
+                                            style = style,
+                                            extend = extend,
+                                        )
+                                    )
+                                }
+                                style = ""
+                                extend = ""
+                                content.setLength(0)
+                            }
+                        }
                     }
                 }
+                event = parser.next()
             }
+            check(depth == 0) { "Unclosed danmaku tag" }
         } catch (e: Exception) {
             Log.d(this, "from xml failed", e)
+            if (failOnError) throw e
         }
         data.list = list
         return data
     }
 
-    fun getMinMaxSendTime(path: String): Triple<Long, Long, Int> {
-        var minSend: Long = 0
-        var maxSend: Long = 0
-        var total = 0
-        try {
-            var currentTag = ""
-            File(path).inputStream().use { stream ->
-                val factory = XmlPullParserFactory.newInstance()
-                val parser = factory.newPullParser().apply {
-                    setInput(stream, null)
-                }
-                while (parser.eventType != XmlPullParser.END_DOCUMENT) {
-                    when (parser.next()) {
-                        XmlPullParser.START_TAG -> {
-                            currentTag = parser.name
-                            when (currentTag) {
-                                DmInitializer.DANMAKU_TAG_D -> {
-                                    total++
-                                    parser.getAttributeValue(null, DmInitializer.DANMAKU_ATTR_P).let { style ->
-                                        val time = style.split(",")[4]
-                                        var sendTime = 0L
-                                        try {
-                                            sendTime = time.toLong()
-                                        } catch (e: Exception) {
-                                            if (total < 2) {
-                                                Log.d(this, "get min max failed", e.message)
-                                            }
-                                        }
-                                        if (minSend == 0L) {
-                                            minSend = sendTime
-                                        }
-                                        minSend = min(minSend, sendTime)
-                                        maxSend = max(maxSend, sendTime)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+    private fun readText(parser: XmlPullParser): String {
+        return parser.nextText().orEmpty().trim { it <= ' ' }
+    }
+
+    private fun attribute(parser: XmlPullParser, name: String): String? {
+        for (index in 0 until parser.attributeCount) {
+            if (parser.getAttributeName(index).equals(name, ignoreCase = true)) {
+                return parser.getAttributeValue(index)
             }
-        } catch (e: Exception) {
-            Log.d(this, "get min max failed", e)
         }
-        // 时间戳兼容
-        if (minSend > Int.MAX_VALUE) minSend = minSend / 1000
-        if (maxSend > Int.MAX_VALUE) maxSend = maxSend / 1000
-        return Triple(minSend, maxSend, total)
+        return null
+    }
+
+    @JvmOverloads
+    fun getMinMaxSendTime(path: String, mode: XmlParseMode = parseMode): Triple<Long, Long, Int> {
+        val list = fromXmlFile(path, mode).list
+        var minSend = 0L
+        var maxSend = 0L
+        list.forEachIndexed { index, item ->
+            val sendTime = item.style.split(',').getOrNull(4)?.toLongOrNull() ?: 0L
+            if (index == 0) {
+                minSend = sendTime
+            }
+            minSend = min(minSend, sendTime)
+            maxSend = max(maxSend, sendTime)
+        }
+        if (minSend > Int.MAX_VALUE) minSend /= 1000
+        if (maxSend > Int.MAX_VALUE) maxSend /= 1000
+        return Triple(minSend, maxSend, list.size)
     }
 
     fun writeXml(data: DmData, file: File): Boolean {
@@ -226,7 +257,7 @@ object XmlConverter {
                     }
                     // 弹幕内容
                     try {
-                        serializer.text(item.content.replaceDm().encodeDm())
+                        serializer.text(item.content.replaceDm())
                     } catch (e: Exception) {
                         Log.d(this, "InvalidChars", item.content, e.message)
                     }

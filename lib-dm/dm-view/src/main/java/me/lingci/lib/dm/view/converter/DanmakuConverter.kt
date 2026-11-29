@@ -3,8 +3,12 @@ package me.lingci.lib.dm.view.converter
 
 import me.lingci.lib.base.util.Log
 import me.lingci.lib.dm.view.entity.xml.DmItem
+import me.lingci.lib.dm.view.util.DanmakuXmlSanitizer
+import me.lingci.lib.dm.view.util.XmlConverter
 import org.w3c.dom.Element
+import org.xml.sax.InputSource
 import java.io.File
+import java.io.StringReader
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
@@ -112,11 +116,7 @@ class DanmakuConverter(private val config: AssConfig) {
     
     fun convertXmlToAss(xmlFile: String, assFile: String) {
         val start = System.currentTimeMillis()
-        val xmlDoc = DocumentBuilderFactory.newInstance()
-            .newDocumentBuilder()
-            .parse(File(xmlFile))
-        
-        val root = xmlDoc.documentElement
+        val root = parseDocument(xmlFile)
         
         // 初始化布局数组
         val rollArray = DanmakuArray(config.resolutionX, config.resolutionY, config.fontSize)
@@ -134,11 +134,7 @@ class DanmakuConverter(private val config: AssConfig) {
 
     fun convertXmlToAssAll(xmlFile: String, assFile: String) {
         val start = System.currentTimeMillis()
-        val xmlDoc = DocumentBuilderFactory.newInstance()
-            .newDocumentBuilder()
-            .parse(File(xmlFile))
-
-        val root = xmlDoc.documentElement
+        val root = parseDocument(xmlFile)
 
         // 初始化布局数组
         val rollArray = DanmakuArray(config.resolutionX, config.resolutionY, config.fontSize)
@@ -160,6 +156,17 @@ class DanmakuConverter(private val config: AssConfig) {
         Log.d(this, "Convert $xmlFile to $assFile successfully. ${System.currentTimeMillis() - start}")
     }
     
+    private fun parseDocument(xmlFile: String): Element {
+        val xml = DanmakuXmlSanitizer.prepare(
+            File(xmlFile).readText(Charsets.UTF_8),
+            XmlConverter.parseMode,
+        )
+        return DocumentBuilderFactory.newInstance()
+            .newDocumentBuilder()
+            .parse(InputSource(StringReader(xml)))
+            .documentElement
+    }
+
     private fun processNormalDanmaku(
         root: Element,
         assFile: String,

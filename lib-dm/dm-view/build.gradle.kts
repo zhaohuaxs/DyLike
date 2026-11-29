@@ -30,6 +30,10 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -44,4 +48,7 @@ dependencies {
     implementation (project(":lib-common:comm-archive"))
     // 弹幕
     api(libs.danmaku.fix)
+
+    testImplementation(libs.test.junit)
+    testImplementation(libs.kxml2)
 }

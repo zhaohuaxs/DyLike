@@ -25,6 +25,8 @@ open class SpBase(context: Context) {
 
     var showDm by SPManager.boolean(true)
 
+    var dmXmlLenient by SPManager.boolean(true)
+
     var dmBold by SPManager.boolean(true)
 
     var dmConf by SPManager.string("{}")

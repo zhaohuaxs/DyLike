@@ -2,8 +2,6 @@ package me.lingci.lib.dm.view.util
 
 import me.lingci.lib.base.storage.entity.FileEntity
 import me.lingci.lib.base.util.Log
-import me.lingci.lib.base.util.decodeDm
-import me.lingci.lib.base.util.encodeDm
 import me.lingci.lib.base.util.replaceDm
 import me.lingci.lib.dm.view.common.DmInitializer
 import me.lingci.lib.dm.view.entity.DmTrack
@@ -11,9 +9,9 @@ import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import org.xmlpull.v1.XmlSerializer
 import java.io.File
-import java.io.FileReader
 import java.io.OutputStream
 import java.io.OutputStreamWriter
+import java.io.StringReader
 import java.nio.charset.StandardCharsets
 
 @Suppress("unused", "MemberVisibilityCanBePrivate")
@@ -113,7 +111,11 @@ object XmlMerger {
             return
         }
 
-        FileReader(file).use { reader ->
+        val xml = DanmakuXmlSanitizer.prepare(
+            file.readText(Charsets.UTF_8),
+            XmlConverter.parseMode,
+        )
+        StringReader(xml).use { reader ->
             val parser = factory.newPullParser().apply {
                 setInput(reader)
             }
@@ -210,44 +212,50 @@ object XmlMerger {
         }
 
         openResult.stream.use { stream ->
-            val parser = factory.newPullParser().apply {
-                setInput(stream, "utf-8")
-            }
-
-            var eventType = parser.eventType
-            var inParentTag = false
-
-            while (eventType != XmlPullParser.END_DOCUMENT) {
-                val tagName = parser.name ?: ""
-
-                when (eventType) {
-                    XmlPullParser.START_TAG -> {
-                        if (tagName.equals(parentTag, ignoreCase = true)) {
-                            inParentTag = true
-                        }
-                        // 只处理父节点内的目标子节点
-                        else if (inParentTag && tagName.equals(childTag, ignoreCase = true)) {
-                            copyNode(parser, serializer, childTag, track.offset)
-                        }
-                    }
-
-                    XmlPullParser.END_TAG -> {
-                        if (tagName.equals(parentTag, ignoreCase = true)) {
-                            inParentTag = false
-                        }
-                    }
+            val xml = DanmakuXmlSanitizer.prepare(
+                stream.readBytes().toString(Charsets.UTF_8),
+                XmlConverter.parseMode,
+            )
+            StringReader(xml).use { reader ->
+                val parser = factory.newPullParser().apply {
+                    setInput(reader)
                 }
 
-                try {
-                    eventType = parser.next()
-                } catch (e: Exception) {
-                    Log.d(this, "merge failed", track.title, parser.text, e.message)
+                var eventType = parser.eventType
+                var inParentTag = false
+
+                while (eventType != XmlPullParser.END_DOCUMENT) {
+                    val tagName = parser.name ?: ""
+
+                    when (eventType) {
+                        XmlPullParser.START_TAG -> {
+                            if (tagName.equals(parentTag, ignoreCase = true)) {
+                                inParentTag = true
+                            }
+                            // 只处理父节点内的目标子节点
+                            else if (inParentTag && tagName.equals(childTag, ignoreCase = true)) {
+                                copyNode(parser, serializer, childTag, track.offset)
+                            }
+                        }
+
+                        XmlPullParser.END_TAG -> {
+                            if (tagName.equals(parentTag, ignoreCase = true)) {
+                                inParentTag = false
+                            }
+                        }
+                    }
+
                     try {
                         eventType = parser.next()
-                    } catch (ex: Exception) {
-                        Log.d(this, "merge failed", track.title, parser.text, e)
-                        onLog?.invoke(track.title, "合并出错")
-                        break
+                    } catch (e: Exception) {
+                        Log.d(this, "merge failed", track.title, parser.text, e.message)
+                        try {
+                            eventType = parser.next()
+                        } catch (ex: Exception) {
+                            Log.d(this, "merge failed", track.title, parser.text, e)
+                            onLog?.invoke(track.title, "合并出错")
+                            break
+                        }
                     }
                 }
             }
@@ -291,18 +299,24 @@ object XmlMerger {
         }
 
         // 处理节点内部内容
-        var innerEventType = parser.next()
-        while (!(innerEventType == XmlPullParser.END_TAG
-                    && parser.name.equals(tagName, ignoreCase = true))
-        ) {
-            when (innerEventType) {
-                XmlPullParser.TEXT -> {
-                    val text = parser.text.replace("\t", "").replace("\n", "").trim().decodeDm()
-                    serializer.text(text.replaceDm().encodeDm())
-                }
+        val content = StringBuilder()
+        var depth = 1
+        while (depth > 0) {
+            when (parser.next()) {
+                XmlPullParser.START_TAG -> depth++
+                XmlPullParser.TEXT, XmlPullParser.CDSECT ->
+                    content.append(parser.text.orEmpty())
+                XmlPullParser.END_TAG -> depth--
+                XmlPullParser.END_DOCUMENT -> error("Unclosed danmaku tag")
             }
-            innerEventType = parser.next()
         }
+        serializer.text(
+            content.toString()
+                .replace("\t", "")
+                .replace("\n", "")
+                .trim()
+                .replaceDm()
+        )
 
         // 结束当前节点复制
         serializer.endTag(null, tagName)

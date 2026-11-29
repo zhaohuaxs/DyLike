@@ -3,6 +3,8 @@ package me.lingci.dy.player.ui.compose.backup
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.lib.base.json.JSONObject
 import me.lingci.lib.base.util.Log
+import me.lingci.lib.dm.view.util.XmlConverter
+import me.lingci.lib.dm.view.util.XmlParseMode
 import java.util.LinkedHashSet
 
 /**
@@ -139,6 +141,11 @@ internal object SpBackupCodec {
                     else -> Log.d(this, "skip preference without type: $key")
                 }
             }
+        }
+        XmlConverter.parseMode = if (sp.dmXmlLenient) {
+            XmlParseMode.LENIENT
+        } else {
+            XmlParseMode.STRICT
         }
         if (staleKeys.isNotEmpty()) {
             Log.d(this, "removed ${staleKeys.size} preference(s) absent from backup")

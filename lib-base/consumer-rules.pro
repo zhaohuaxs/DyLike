@@ -61,13 +61,6 @@
 -keepnames class com.bumptech.glide.GeneratedAppGlideModule
 
 # ============================================================
-# 4. JSoup
-# ============================================================
--keeppackagenames org.jsoup.nodes
--keep class org.jsoup.** { *; }
--keepclassmembers class org.jsoup.** { *; }
-
-# ============================================================
 # 5. JCIFS-NG (SMB)
 # ============================================================
 -keep class jcifs.** { *; }

@@ -99,6 +99,8 @@
     <string name="hint_cover_source">封面来源</string>
     <string name="hint_dm_gradient">白色弹幕开启渐变描边</string>
     <string name="hint_dm_gradient_desc">长按改变渐变描边比例，当前比例为 %s</string>
+    <string name="hint_dm_xml_lenient">弹幕XML容错读取</string>
+    <string name="hint_dm_xml_lenient_desc">允许非法字符、如&amp; &lt;；关闭后使用严格解析</string>
     <string name="hint_dm_gradient_text_color">自定义渐变描边保留弹幕颜色</string>
     <string name="hint_dm_gradient_text_color_desc">默认不保留，弹幕颜色调为白色</string>
     <string name="hint_dm_stroke_multiple">渐变描边宽度倍率</string>

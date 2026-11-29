@@ -14,6 +14,8 @@ import me.lingci.dy.player.util.PlayingListStore
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.lib.base.crash.AppExceptionHandler
 import me.lingci.lib.base.util.Log
+import me.lingci.lib.dm.view.util.XmlConverter
+import me.lingci.lib.dm.view.util.XmlParseMode
 import me.lingci.lib.player.exo.CustomExoMediaPlayerFactory
 import xyz.doikki.videoplayer.player.VideoViewConfig
 import xyz.doikki.videoplayer.player.VideoViewManager
@@ -50,6 +52,7 @@ internal class PlayerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         appContext = applicationContext
+        initXmlParser()
         initDkPlayer()
         initCrash()
         checkMigration()
@@ -73,6 +76,14 @@ internal class PlayerApp : Application() {
             } catch (e: Exception) {
                 Log.d(TAG, "cleanupPlayingListSessions failed: ${e.message}", e)
             }
+        }
+    }
+
+    private fun initXmlParser() {
+        XmlConverter.parseMode = if (SpUtil(this).dmXmlLenient) {
+            XmlParseMode.LENIENT
+        } else {
+            XmlParseMode.STRICT
         }
     }
 

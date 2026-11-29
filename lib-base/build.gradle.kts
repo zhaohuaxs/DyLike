@@ -76,7 +76,6 @@ dependencies {
     api(libs.android.flexbox)
     api(libs.bundles.okhttp)
     api(libs.glide)
-    api(libs.jsoup)
     api(libs.lifecycle.livedata.ktx)
     api(libs.lifecycle.viewmodel.ktx)
     api(libs.jcifs.ng)

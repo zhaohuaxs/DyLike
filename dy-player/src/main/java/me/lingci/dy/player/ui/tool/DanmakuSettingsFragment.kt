@@ -22,6 +22,8 @@ import me.lingci.lib.base.util.AppFile
 import me.lingci.lib.base.util.FileOperator
 import me.lingci.lib.base.util.Log
 import me.lingci.lib.base.util.notExists
+import me.lingci.lib.dm.view.util.XmlConverter
+import me.lingci.lib.dm.view.util.XmlParseMode
 import java.io.File
 
 /**
@@ -64,6 +66,16 @@ class DanmakuSettingsFragment : BaseFragment() {
 
     @SuppressLint("DefaultLocale")
     private fun initDmOption() {
+        binding.swDmXmlLenient.isChecked = spUtil.dmXmlLenient
+        binding.swDmXmlLenient.setOnClickListener {
+            spUtil.dmXmlLenient = binding.swDmXmlLenient.isChecked
+            XmlConverter.parseMode = if (spUtil.dmXmlLenient) {
+                XmlParseMode.LENIENT
+            } else {
+                XmlParseMode.STRICT
+            }
+        }
+
         // 弹幕设置
         binding.swDmGradient.isChecked = spUtil.dmGradientMode
         binding.tvDmGradientDesc.text = resources.getString(R.string.hint_dm_gradient_desc, "${spUtil.dmGradientRatio}")
