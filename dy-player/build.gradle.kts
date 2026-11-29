@@ -47,6 +47,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val androidKeystore = System.getenv("DYL_ANDROID_KEYSTORE")
+    val androidStorePassword = System.getenv("DYL_ANDROID_KEYSTORE_PASSWORD")
+    val androidKeyAlias = System.getenv("DYL_ANDROID_KEY_ALIAS")
+    val androidKeyPassword = System.getenv("DYL_ANDROID_KEY_PASSWORD") ?: androidStorePassword
+
+    signingConfigs {
+        if (androidKeystore != null) {
+            create("release") {
+                storeFile = file(androidKeystore)
+                storePassword = androidStorePassword
+                keyAlias = androidKeyAlias
+                keyPassword = androidKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -55,6 +71,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         debug {
             isMinifyEnabled = false
@@ -63,6 +80,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             ndk {
                 //noinspection ChromeOsAbiSupport
                 abiFilters.add("arm64-v8a")
