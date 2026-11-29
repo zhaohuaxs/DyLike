@@ -29,14 +29,24 @@ object DanmakuBindingMatcher {
     private val yearPattern = Regex("(?<![a-z0-9])(?:19|20)\\d{2}(?![a-z0-9])")
     private val episodeRangePattern = Regex("\\d{1,4}\\s*(?:-|~|～|至|到)\\s*\\d{1,4}")
     private val repeatedEpisodePattern = Regex("(?<![a-z0-9])(?:s\\d{1,2})?e\\d{1,4}\\s*e\\d{1,4}")
+    private val conflictingTitleTokens = setOf(
+        "最终季", "完结", "后半", "前半", "新章", "第二章", "第一部", "第二部", "总集篇", "特别篇",
+        "final", "season", "part", "arc", "movie", "film", "ova", "oad", "sp", "special", "recap",
+        "second", "third", "fourth", "fifth"
+    )
+    private val numberedTitleTokenPattern = Regex("(?:part|arc|chapter|vol)\\d{1,3}")
+    private val titleStopWords = setOf("the", "a", "an", "of", "and", "to", "in", "on", "for", "with")
 
     data class Candidate(
         val file: FileEntity,
         val score: Int,
         val detail: String,
         val episodeSame: Boolean? = null,
-        val autoBindable: Boolean = false
+        val autoBindable: Boolean = false,
+        val episodeBindable: Boolean = false
     )
+
+    data class AutoBindMatch(val candidate: Candidate, val margin: Int)
 
     fun match(
         videoData: VideoData,
@@ -63,15 +73,22 @@ object DanmakuBindingMatcher {
             val seasonMismatch = videoSeason != null && fileSeason != null && videoSeason != fileSeason
             val seasonContextConflict = videoSeasonConflict || fileSeasonConflict
             val titleScore = titleScore(videoParsed, fileParsed)
+            val titleConflict = distinctiveTitleTokens(videoParsed.tokens) !=
+                distinctiveTitleTokens(fileParsed.tokens)
+            val titleCompatible = titleCompatible(videoParsed.tokens, fileParsed.tokens)
             val score = score(episodeSame, seasonMismatch, seasonContextConflict, videoSeason, fileSeason, titleScore)
-            val autoBindable = !videoParsed.multipleEpisodes && !fileParsed.multipleEpisodes &&
-                episodeSame == true && !seasonMismatch && !seasonContextConflict && titleScore >= 20
+            val safeEpisodeMatch = !videoParsed.multipleEpisodes && !fileParsed.multipleEpisodes &&
+                episodeSame == true && !seasonMismatch && !seasonContextConflict &&
+                !titleConflict && titleCompatible
+            val autoBindable = safeEpisodeMatch && titleScore >= 20
+            val episodeBindable = safeEpisodeMatch
             Candidate(
                 file = file,
                 score = score,
                 detail = buildDetail(episodeSame, score),
                 episodeSame = episodeSame,
-                autoBindable = autoBindable
+                autoBindable = autoBindable,
+                episodeBindable = episodeBindable
             )
         }.filter { it.score > 0 }
             .sortedWith(
@@ -80,12 +97,19 @@ object DanmakuBindingMatcher {
             )
     }
 
-    fun shouldAutoBind(candidates: List<Candidate>): Boolean {
-        val first = candidates.firstOrNull() ?: return false
-        if (!first.autoBindable || first.score < 70) return false
-        val second = candidates.getOrNull(1)
-        return second == null || first.score - second.score >= 12
+    fun autoBindMatch(candidates: List<Candidate>): AutoBindMatch? {
+        val firstIndex = candidates.indexOfFirst { it.autoBindable || it.episodeBindable }
+        val first = candidates.getOrNull(firstIndex) ?: return null
+        val strictMatch = first.autoBindable && first.score >= 70
+        val episodeMatch = first.episodeBindable && first.score >= 50
+        if (!strictMatch && !episodeMatch) return null
+        val second = candidates.getOrNull(firstIndex + 1)
+        val requiredMargin = if (strictMatch) 12 else 8
+        val margin = second?.let { first.score - it.score } ?: Int.MAX_VALUE
+        return if (margin >= requiredMargin) AutoBindMatch(first, margin) else null
     }
+
+    fun shouldAutoBind(candidates: List<Candidate>): Boolean = autoBindMatch(candidates) != null
 
     private fun score(
         episodeSame: Boolean?,
@@ -119,6 +143,19 @@ object DanmakuBindingMatcher {
         val common = a.intersect(b)
         if (common.isEmpty()) return 0
         return maxOf(1, (common.size * 20) / maxOf(a.size, b.size))
+    }
+
+    private fun distinctiveTitleTokens(tokens: Set<String>): Set<String> {
+        return tokens.filterTo(linkedSetOf()) { token ->
+            token in conflictingTitleTokens || numberedTitleTokenPattern.matches(token)
+        }
+    }
+
+    private fun titleCompatible(a: Set<String>, b: Set<String>): Boolean {
+        val meaningfulA = a - titleStopWords
+        val meaningfulB = b - titleStopWords
+        if (meaningfulA.isEmpty() || meaningfulB.isEmpty()) return false
+        return meaningfulA.all { it in meaningfulB } || meaningfulB.all { it in meaningfulA }
     }
 
     private fun parse(name: String): ParsedName {
@@ -182,7 +219,8 @@ object DanmakuBindingMatcher {
         if (episodeRangePattern.containsMatchIn(text) || repeatedEpisodePattern.containsMatchIn(text)) return true
         val markerCount = seasonEpisodePattern.findAll(text).count() +
             episodePattern.findAll(text).count() +
-            chineseEpisodePattern.findAll(text).count()
+            chineseEpisodePattern.findAll(text).count() +
+            versionEpisodePattern.findAll(text).count()
         return markerCount > 1
     }
 

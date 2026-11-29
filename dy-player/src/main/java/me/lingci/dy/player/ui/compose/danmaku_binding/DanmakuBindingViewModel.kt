@@ -292,9 +292,9 @@ class DanmakuBindingViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     val first = candidates.firstOrNull()
                     suggested[index] = first
-                    if (first != null && DanmakuBindingMatcher.shouldAutoBind(candidates)) {
-                        val secondScore = candidates.getOrNull(1)?.score ?: 0
-                        proposed += Proposal(index, first, first.score - secondScore)
+                    val autoBind = DanmakuBindingMatcher.autoBindMatch(candidates)
+                    if (autoBind != null) {
+                        proposed += Proposal(index, autoBind.candidate, autoBind.margin)
                     }
                 }
                 proposed.sortedWith(
@@ -605,7 +605,7 @@ class DanmakuBindingViewModel(app: Application) : AndroidViewModel(app) {
                 isPrimaryForCurrent = owner != null &&
                     ownerIndex == selectedIndex &&
                     owner.item.isPrimary(key),
-                isStrongMatch = candidate?.autoBindable == true
+                isStrongMatch = candidate?.autoBindable == true || candidate?.episodeBindable == true
             )
         }.sortedWith(
             compareByDescending<DanmakuFileUiModel> { it.owner is DanmakuFileOwner.Current }

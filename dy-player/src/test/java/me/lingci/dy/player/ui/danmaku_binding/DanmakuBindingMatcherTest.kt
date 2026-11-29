@@ -153,6 +153,81 @@ class DanmakuBindingMatcherTest {
         assertFalse(DanmakuBindingMatcher.shouldAutoBind(candidates))
     }
 
+    @Test
+    fun sameEpisode_withMinorTitleDifference_isAutoBindable() {
+        val candidates = match(
+            "[SubGroup] Show.S01E01.1080p.WEB-DL.mkv",
+            "Show.E01.xml"
+        )
+
+        assertFalse(candidates.single().autoBindable)
+        assertTrue(candidates.single().episodeBindable)
+        assertTrue(DanmakuBindingMatcher.shouldAutoBind(candidates))
+    }
+
+    @Test
+    fun closeEpisodeCandidates_requireManualConfirmation() {
+        val candidates = match(
+            "Show.E01.mkv",
+            "[A] Show.E01.xml",
+            "[B] Show.E01.xml"
+        )
+
+        assertTrue(candidates.all { it.episodeBindable })
+        assertFalse(DanmakuBindingMatcher.shouldAutoBind(candidates))
+    }
+
+    @Test
+    fun hundredEpisodes_allProduceAutoBindCandidates() {
+        val files = (1..100).map { episode ->
+            val number = episode.toString().padStart(2, '0')
+            file("Show.E$number.xml")
+        }
+        (1..100).forEach { episode ->
+            val number = episode.toString().padStart(2, '0')
+            val candidates = DanmakuBindingMatcher.match(video("Show.S01E$number.mkv"), files)
+
+            assertTrue("episode $number candidates=${candidates.size}", candidates.isNotEmpty())
+            assertEquals("Show.E$number.xml", candidates.first().file.name)
+            assertTrue("episode $number", DanmakuBindingMatcher.shouldAutoBind(candidates))
+        }
+    }
+
+    @Test
+    fun similarSeries_doesNotStealTheMatch() {
+        val candidates = match(
+            "The.Good.Place.S01E01.mkv",
+            "[Group] The.Good.Place.E01.xml",
+            "The.Good.Wife.S01E01.xml"
+        )
+
+        assertEquals(
+            "[Group] The.Good.Place.E01.xml",
+            DanmakuBindingMatcher.autoBindMatch(candidates)?.candidate?.file?.name
+        )
+    }
+
+    @Test
+    fun numberedPartConflict_blocksAutoBind() {
+        val candidates = match("Show.Part1.E01.mkv", "Show.Part2.E01.xml")
+
+        assertFalse(DanmakuBindingMatcher.shouldAutoBind(candidates))
+    }
+
+    @Test
+    fun matchingNumberedPart_allowsAutoBind() {
+        val candidates = match("Show.Part2.E01.mkv", "[Group] Show.Part2.E01.xml")
+
+        assertTrue(DanmakuBindingMatcher.shouldAutoBind(candidates))
+    }
+
+    @Test
+    fun multipleVersionEpisodeMarkers_areTreatedAsMultipleEpisodes() {
+        val candidates = match("Show.01v2.mkv", "Show.01v2.02v2.xml")
+
+        assertFalse(DanmakuBindingMatcher.shouldAutoBind(candidates))
+    }
+
     private fun match(videoName: String, vararg fileNames: String): List<DanmakuBindingMatcher.Candidate> {
         return DanmakuBindingMatcher.match(video(videoName), fileNames.map(::file))
     }
