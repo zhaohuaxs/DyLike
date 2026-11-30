@@ -33,7 +33,6 @@ fun LongVideoControlSettingsContent(
 ) {
     SettingsDetailScaffold(
         title = stringResource(R.string.settings_long_video_controls_title),
-        kicker = stringResource(R.string.settings_long_video_controls_kicker),
         onBack = onBack,
         modifier = modifier
     ) {

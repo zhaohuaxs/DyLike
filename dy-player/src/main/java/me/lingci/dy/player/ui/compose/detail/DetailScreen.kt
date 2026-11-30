@@ -88,7 +88,6 @@ import me.lingci.dy.player.ui.compose.adaptive.WindowWidth
 import me.lingci.dy.player.ui.compose.adaptive.windowWidthClass
 import me.lingci.dy.player.ui.compose.components.AppIconButton
 import me.lingci.dy.player.ui.compose.components.CoverImage
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.SearchField
 import me.lingci.dy.player.ui.compose.components.SortBar
 import me.lingci.dy.player.ui.compose.components.SortOption
@@ -761,7 +760,6 @@ private fun DetailTopBar(
     ) {
         AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onBack)
         Column(Modifier.weight(1f).padding(start = 6.dp)) {
-            Kicker("MEDIA LIBRARY")
             Text(
                 title,
                 style = MaterialTheme.typography.headlineSmall,

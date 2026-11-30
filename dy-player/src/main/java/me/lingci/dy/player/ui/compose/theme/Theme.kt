@@ -75,9 +75,9 @@ fun DyLikeTheme(
 private fun dyLikeScheme(c: DyLikeColors): ColorScheme {
     val base = if (c.dark) darkColorScheme() else lightColorScheme()
     val accentContainer = if (c.dark) {
-        lerp(c.surfaceRaised, c.accent, .22f)
+        lerp(c.surfaceRaised, c.accent, .16f)
     } else {
-        lerp(c.surfaceRaised, c.accent, .14f)
+        lerp(c.surfaceRaised, c.accent, .08f)
     }
     return base.copy(
         primary = c.accent,
@@ -99,7 +99,7 @@ private fun dyLikeScheme(c: DyLikeColors): ColorScheme {
         onSurface = c.textPrimary,
         surfaceVariant = c.surfaceRaised,
         onSurfaceVariant = c.textSecondary,
-        surfaceTint = c.accent,
+        surfaceTint = Color.Transparent,
         inverseSurface = c.textPrimary,
         inverseOnSurface = c.background,
         outline = c.textTertiary,

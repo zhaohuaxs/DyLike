@@ -194,9 +194,6 @@ fun AppNavHost(
         }
         composable(Dest.Me) {
             MeScreen(
-                themeMode = themeMode,
-                brand = brand,
-                dynamicColor = dynamicColor,
                 version = BuildConfig.VERSION_NAME,
                 onTheme = { navController.navigate(Dest.Theme) },
                 onLibrary = { navController.navigate(Dest.SettingsLibrary) },

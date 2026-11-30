@@ -50,7 +50,6 @@ import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.room.entity.PlaySource
 import me.lingci.dy.player.ui.compose.components.AppIconButton
 import me.lingci.dy.player.ui.compose.components.CoverPlaceholder
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.SortBar
 import me.lingci.dy.player.ui.compose.components.SortOption
 import me.lingci.dy.player.ui.compose.components.ThumbImage
@@ -119,7 +118,6 @@ fun HistoryScreen(
             ) {
                 AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back), onBack)
                 Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                    Kicker("WATCH HISTORY")
                     Text(
                         stringResource(R.string.title_history),
                         style = MaterialTheme.typography.headlineSmall,

@@ -37,7 +37,6 @@ import me.lingci.dy.player.R
 import me.lingci.dy.player.ui.compose.components.AppIconButton
 import me.lingci.dy.player.ui.compose.components.GhostButton
 import me.lingci.dy.player.ui.compose.components.GroupLabel
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.PrimaryButton
 import me.lingci.dy.player.ui.compose.settings.SettingsNoteLine
 import me.lingci.dy.player.ui.compose.theme.BrandHue
@@ -94,7 +93,6 @@ fun MigrationScreen(
                 AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back), onBack)
             }
             Column(Modifier.padding(start = 6.dp)) {
-                Kicker(stringResource(R.string.migration_kicker))
                 Text(
                     stringResource(R.string.migration_title),
                     style = MaterialTheme.typography.headlineSmall,

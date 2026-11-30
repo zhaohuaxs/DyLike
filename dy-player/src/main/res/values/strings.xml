@@ -10,6 +10,28 @@
     <string name="title_long_video">长视频播放</string>
     <string name="title_short_video">短视频播放</string>
 
+    <string name="source_detail_unconfigured">未配置</string>
+    <string name="source_status_available">可用</string>
+    <string name="stream_url_label">播放地址</string>
+    <string name="stream_headers_label">请求头（可选，每行 key: value）</string>
+    <string name="action_play">播放</string>
+
+    <string name="profile_tagline">你的私人视频空间</string>
+    <string name="profile_stat_media">影片</string>
+    <string name="profile_stat_sources">来源</string>
+    <string name="profile_stat_month_plays">本月观看</string>
+    <string name="profile_version">DyLike %1$s</string>
+    <string name="profile_kernel_summary">长视频 %1$s · 短视频 %2$s</string>
+
+    <string name="theme_section_mode">色彩模式</string>
+    <string name="theme_section_brand">放映光色</string>
+    <string name="theme_brand_desc">只改变强调色，不改变播放器暗面。</string>
+    <string name="theme_dynamic_title">动态取色</string>
+    <string name="theme_dynamic_desc">提取系统主色作为强调色，保留播放器暗面</string>
+    <string name="theme_nav_labels_title">导航栏显示标签</string>
+    <string name="theme_nav_labels_desc_on">图标 + 标签，选中项保持展开</string>
+    <string name="theme_nav_labels_desc_off">图标为主，选中项显示文字</string>
+
     <string name="hint_sort">排序</string>
     <string name="sort_name_asc">文件名正序</string>
     <string name="sort_name_desc">文件名倒序</string>
@@ -76,7 +98,6 @@
     <string name="hint_long_video_bg_play">长视频后台播放</string>
     <string name="hint_long_video_bg_play_desc">开启后退出画中画或无画中画时，按 Home 键进入后台音频播放</string>
     <string name="settings_long_video_controls_title">长视频控制栏</string>
-    <string name="settings_long_video_controls_kicker">PLAYBACK CONTROLS</string>
     <string name="settings_long_video_controls_desc">选择长视频播放页显示的按钮和状态信息</string>
     <string name="settings_long_video_show_screenshot">截图按钮</string>
     <string name="settings_long_video_show_screenshot_desc">在播放控制栏显示截图入口</string>
@@ -320,7 +341,6 @@
     <string name="migration_stat_shuffles">随机播放状态</string>
     <string name="migration_entry">数据迁移（旧版数据）</string>
     <string name="migration_entry_desc">将旧版本本地数据迁移到新数据库</string>
-    <string name="migration_kicker">MIGRATION</string>
     <string name="migration_loading">正在读取旧数据…</string>
     <string name="migration_section_result">已迁移以下内容</string>
     <string name="migration_stat_playlists_value">%1$d 个（%2$d 项）</string>
@@ -369,7 +389,7 @@
     <string name="settings_view">查看</string>
 
     <!-- 设置：入口行（分类入口 + 动作入口都直接放在「我的」页，不再有「全部设置」索引层） -->
-    <string name="settings_group_all">SETTINGS</string>
+    <string name="settings_group_all">设置</string>
     <string name="settings_cat_customize">个性化</string>
     <string name="settings_cat_customize_desc">色彩模式、放映光色与应用图标</string>
     <string name="settings_cat_library">媒体库</string>
@@ -382,6 +402,7 @@
     <string name="settings_enter">进入</string>
 
     <!-- 设置：播放与进度 -->
+    <string name="settings_section_playback">播放与进度</string>
     <string name="settings_section_long_video">长视频</string>
     <string name="settings_section_short_video">短视频</string>
     <string name="settings_section_audio">音频</string>
@@ -509,6 +530,7 @@
     <!-- 浏览页 -->
     <string name="cd_back">返回</string>
     <string name="action_back">返回</string>
+    <string name="action_view_all">查看全部</string>
     <string name="browser_search_hint">搜索文件或文件夹</string>
     <string name="browser_settings_title">文件浏览设置</string>
     <string name="browser_show_hidden">显示隐藏文件夹</string>
@@ -532,7 +554,7 @@
     <string name="action_hide_text">隐藏文本</string>
 
     <!-- 媒体库首页 -->
-    <string name="library_title">DyLike放映厅</string>
+    <string name="library_title">DyLike</string>
     <string name="library_add_local">添加本地媒体库</string>
     <string name="library_continue_watching">继续观看</string>
     <string name="library_recently_played">最近播放</string>
@@ -660,12 +682,10 @@
     <string name="about_copyright">DyLike © 2025 零次版权所有</string>
     <string name="about_pending">等待后续添加</string>
     <string name="about_qq_missing">未安装手Q或安装的版本不支持</string>
-    <string name="about_kicker">ABOUT</string>
     <string name="about_section_info">应用信息</string>
 
     <!-- 桌面图标 -->
     <string name="icon_title">桌面图标</string>
-    <string name="icon_kicker">ICON</string>
     <string name="icon_option_default">默认图标</string>
     <string name="icon_option_line">线条图标</string>
     <string name="icon_pick">选我</string>

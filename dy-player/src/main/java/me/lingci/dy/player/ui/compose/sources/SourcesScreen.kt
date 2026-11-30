@@ -35,7 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -43,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import me.lingci.dy.player.R
 import me.lingci.dy.player.entity.SourceData
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.ScreenTitle
 import me.lingci.dy.player.ui.compose.components.SourceCard
 import me.lingci.dy.player.ui.compose.theme.BrandHue
@@ -96,7 +94,7 @@ private fun SourcesContent(
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Box(Modifier.fillMaxWidth()) {
-            ScreenTitle(stringResource(R.string.title_source), kicker = "LOCAL & REMOTE")
+            ScreenTitle(stringResource(R.string.title_source))
             FilledTonalIconButton(
                 onClick = { typePickerOpen = true },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp)
@@ -107,7 +105,6 @@ private fun SourcesContent(
                 )
             }
         }
-        Kicker("YOUR SOURCES", Modifier.padding(start = 20.dp, top = 26.dp, bottom = 6.dp))
 
         when (state) {
             SourcesUiState.Loading -> LoadingRow()
@@ -117,9 +114,12 @@ private fun SourcesContent(
                 SourceCard(
                     icon = sourceIcon(type),
                     title = source.title,
-                    detail = source.siteUrl.ifBlank { source.schema.ifBlank { "未配置" } },
-                    tint = sourceTint(type),
-                    status = if (type == StorageType.LOCAL_STORAGE || type == StorageType.STREAM_LINK) "可用" else "在线",
+                    detail = source.siteUrl.ifBlank { source.schema.ifBlank { stringResource(R.string.source_detail_unconfigured) } },
+                    status = if (type == StorageType.LOCAL_STORAGE || type == StorageType.STREAM_LINK) {
+                        stringResource(R.string.source_status_available)
+                    } else {
+                        stringResource(R.string.library_type_online)
+                    },
                     statusColor = c.success,
                     onClick = {
                         if (type == StorageType.STREAM_LINK) streamDialogOpen = true
@@ -190,7 +190,7 @@ private fun SourcesContent(
                     OutlinedTextField(
                         value = url,
                         onValueChange = { url = it },
-                        label = { Text("播放地址") },
+                        label = { Text(stringResource(R.string.stream_url_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -198,7 +198,7 @@ private fun SourcesContent(
                     OutlinedTextField(
                         value = header,
                         onValueChange = { header = it },
-                        label = { Text("请求头（可选，每行 key: value）") },
+                        label = { Text(stringResource(R.string.stream_headers_label)) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -214,7 +214,7 @@ private fun SourcesContent(
                         onPlayStream(url.trim(), headers)
                     }
                     streamDialogOpen = false
-                }) { Text("播放") }
+                }) { Text(stringResource(R.string.action_play)) }
             },
             dismissButton = { TextButton({ streamDialogOpen = false }) { Text(stringResource(R.string.action_cancel)) } }
         )
@@ -247,18 +247,6 @@ private fun sourceIcon(type: StorageType): ImageVector = when (type) {
     StorageType.SMB -> Icons.Default.Storage
     StorageType.STREAM_LINK -> Icons.Default.Link
     else -> Icons.Default.Link
-}
-
-@Composable
-private fun sourceTint(type: StorageType): Color {
-    val c = LocalDyLikeColors.current
-    return when (type) {
-        StorageType.LOCAL_STORAGE -> c.accent
-        StorageType.WEBDAV -> c.info
-        StorageType.SMB -> c.warning
-        StorageType.STREAM_LINK -> c.like
-        else -> c.accent
-    }
 }
 
 @Preview(showBackground = true)

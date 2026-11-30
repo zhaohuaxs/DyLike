@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -59,7 +60,7 @@ fun <T> SegmentedRow(
 ) {
     val c = LocalDyLikeColors.current
     val shape = RoundedCornerShape(12.dp)
-    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.titleMedium,
@@ -68,11 +69,12 @@ fun <T> SegmentedRow(
         if (desc != null) {
             Text(
                 desc,
-                style = DyLikeType.meta,
-                color = c.textSecondary.copy(alpha = if (enabled) 1f else .5f)
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.textSecondary.copy(alpha = if (enabled) 1f else .5f),
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         // 列数由调用方定；没指定时按选项数猜：>3 项排两列，避免标签被截成「MediaCodec…」
         val per = (perLine ?: if (options.size > 3) 2 else options.size).coerceIn(1, options.size.coerceAtLeast(1))
         val lines = options.chunked(per)
@@ -116,8 +118,8 @@ private fun SegmentButton(
     val c = LocalDyLikeColors.current
     Box(
         modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(10.dp))
             // 禁用时不要再填强调色：填充不变而文字转成禁用色，会变成「青底青字」看不清
             .background(if (active && enabled) c.accent else Color.Transparent)
             .clickable(enabled = enabled && !active, role = Role.RadioButton, onClick = onClick),
@@ -156,7 +158,7 @@ fun SliderRow(
     val c = LocalDyLikeColors.current
     // key 用外部值：偏好被别处改动（如备份还原）时滑杆能跟着复位
     var local by remember(value) { mutableFloatStateOf(value) }
-    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title,
@@ -169,7 +171,12 @@ fun SliderRow(
             }
         }
         if (desc != null) {
-            Text(desc, style = DyLikeType.meta, color = c.textSecondary.copy(alpha = if (enabled) 1f else .5f))
+            Text(
+                desc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.textSecondary.copy(alpha = if (enabled) 1f else .5f),
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
         Slider(
             value = local,

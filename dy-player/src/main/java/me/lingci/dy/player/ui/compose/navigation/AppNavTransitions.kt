@@ -19,8 +19,7 @@ class AppNavTransitions(
         to in playerRoutes -> fadeIn(tween(220)) +
             scaleIn(initialScale = .94f, animationSpec = tween(320, easing = FastOutSlowInEasing))
         from in playerRoutes -> fadeIn(tween(220))
-        isTabSwitch(from, to) -> fadeIn(tween(210, delayMillis = 90)) +
-            scaleIn(initialScale = .97f, animationSpec = tween(210, delayMillis = 90, easing = FastOutSlowInEasing))
+        isTabSwitch(from, to) -> fadeIn(tween(160))
         else -> slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200))
     }
 
@@ -34,8 +33,7 @@ class AppNavTransitions(
     fun popEnter(from: String?, to: String?): EnterTransition = when {
         from in playerRoutes -> fadeIn(tween(220)) +
             scaleIn(initialScale = .97f, animationSpec = tween(260, easing = FastOutSlowInEasing))
-        isTabSwitch(from, to) -> fadeIn(tween(210, delayMillis = 90)) +
-            scaleIn(initialScale = .97f, animationSpec = tween(210, delayMillis = 90, easing = FastOutSlowInEasing))
+        isTabSwitch(from, to) -> fadeIn(tween(160))
         else -> slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 5 } + fadeIn(tween(200))
     }
 

@@ -70,7 +70,6 @@ import me.lingci.dy.player.ui.compose.model.formatDuration
 import me.lingci.dy.player.ui.compose.model.mediaTypeLabelRes
 import me.lingci.dy.player.ui.compose.components.AppIconButton
 import me.lingci.dy.player.ui.compose.components.EmptyState
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.PosterTile
 import me.lingci.dy.player.ui.compose.components.ResumeCard
 import me.lingci.dy.player.ui.compose.components.SearchField
@@ -306,8 +305,6 @@ fun LibraryScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Kicker("PRIVATE SCREENING ROOM", accent = true)
-                            Spacer(Modifier.height(6.dp))
                             Text(
                                 stringResource(R.string.library_title),
                                 style = MaterialTheme.typography.displaySmall,
@@ -343,7 +340,6 @@ fun LibraryScreen(
                     SectionHeader(
                         stringResource(R.string.library_continue_watching),
                         stringResource(R.string.library_recently_played),
-                        kicker = "CONTINUE",
                         onClick = onHistory
                     )
                 }

@@ -751,21 +751,21 @@ private fun parseFilterWords(raw: String): List<String> = raw
 private fun SettingsSectionsPreview() {
     DyLikeTheme(ThemeMode.Dark, BrandHue.Purple, false) {
         LazyColumn {
-            item { GroupLabel("播放与进度") }
+            item { GroupLabel(stringResource(R.string.settings_section_playback)) }
             playbackSettings(
                 state = PlaybackSettingsState(audioFadeEnabled = true),
                 onChange = {},
                 onOpenLongVideoControls = {},
                 onBackgroundPlayEnabled = {}
             )
-            item { GroupLabel("播放内核") }
+            item { GroupLabel(stringResource(R.string.settings_kernel_title)) }
             kernelSettings(
                 state = KernelSettingsState(exoSharpen = true, exoSharpenStrength = 1.6f),
                 onChange = {},
                 shortTarget = false,
                 onShortTarget = {}
             )
-            item { GroupLabel("弹幕") }
+            item { GroupLabel(stringResource(R.string.settings_danmaku_title)) }
             danmakuSettings(
                 state = DanmakuSettingsState(filterKeywords = listOf("前排", "考古")),
                 onChange = {},
@@ -775,17 +775,4 @@ private fun SettingsSectionsPreview() {
             )
         }
     }
-}
-
-/**
- * 外观摘要：「我的」页分类行、播放页的外观入口、个人卡片共用同一套文案，
- * 避免三处各写一遍 `when (themeMode)` 后不同步。
- */
-fun themeSummary(themeMode: ThemeMode, brand: BrandHue, dynamicColor: Boolean): String {
-    val mode = when (themeMode) {
-        ThemeMode.System -> "跟随系统"
-        ThemeMode.Light -> "浅色"
-        ThemeMode.Dark -> "深色"
-    }
-    return "$mode · ${brand.label}光色" + if (dynamicColor) " · 动态光" else ""
 }

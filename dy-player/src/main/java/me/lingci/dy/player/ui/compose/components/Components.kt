@@ -5,15 +5,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -52,13 +50,11 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 import me.lingci.dy.player.R
 import me.lingci.dy.player.ui.compose.model.MediaUiModel
@@ -88,7 +84,7 @@ fun Kicker(
 ) {
     val c = LocalDyLikeColors.current
     Text(
-        text = text.uppercase(),
+        text = text,
         modifier = modifier,
         style = DyLikeType.overline,
         color = when {
@@ -104,10 +100,10 @@ fun Kicker(
 @Composable
 fun GroupLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text = text.uppercase(),
-        modifier = modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 8.dp),
+        text = text,
+        modifier = modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
         style = DyLikeType.overline,
-        color = LocalDyLikeColors.current.textTertiary
+        color = LocalDyLikeColors.current.textSecondary
     )
 }
 
@@ -145,14 +141,14 @@ fun ScreenTitle(
 @Composable
 fun SectionHeader(
     title: String,
-    trailing: String = "查看全部",
+    trailing: String = stringResource(R.string.action_view_all),
     modifier: Modifier = Modifier,
     kicker: String? = null,
     onClick: () -> Unit = {}
 ) {
     val c = LocalDyLikeColors.current
     Row(
-        modifier.fillMaxWidth().padding(top = 24.dp, bottom = 10.dp),
+        modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -183,18 +179,18 @@ fun SearchField(
     val c = LocalDyLikeColors.current
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier.height(44.dp).clip(shape)
+        modifier.heightIn(min = 48.dp).clip(shape)
             .background(c.surface)
             .border(1.dp, c.hairline, shape)
             .padding(start = 13.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.Search, null, tint = c.textTertiary, modifier = Modifier.size(17.dp))
+        Icon(Icons.Default.Search, null, tint = c.textTertiary, modifier = Modifier.size(18.dp))
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = TextStyle(color = c.textPrimary, fontSize = 14.sp, lineHeight = 18.sp),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.textPrimary),
             cursorBrush = SolidColor(c.accent),
             modifier = Modifier.weight(1f).padding(horizontal = 9.dp),
             decorationBox = { innerTextField ->
@@ -203,7 +199,7 @@ fun SearchField(
                         Text(
                             placeholder,
                             color = c.textTertiary,
-                            fontSize = 13.sp,
+                            style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -317,11 +313,15 @@ fun ToggleRow(
     title: String,
     summary: String? = null,
     checked: Boolean,
+    modifier: Modifier = Modifier,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val c = LocalDyLikeColors.current
     Row(
-        Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.padding(horizontal = 20.dp, vertical = 13.dp),
+        modifier.fillMaxWidth()
+            .heightIn(min = if (summary == null) 56.dp else 64.dp)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -331,10 +331,11 @@ fun ToggleRow(
                     summary,
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.textSecondary,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
         }
+        Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -355,11 +356,15 @@ fun SettingRow(
     title: String,
     summary: String? = null,
     value: String? = null,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val c = LocalDyLikeColors.current
     Row(
-        Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 20.dp, vertical = 14.dp),
+        modifier.fillMaxWidth()
+            .heightIn(min = if (summary == null) 56.dp else 64.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -369,14 +374,15 @@ fun SettingRow(
                     summary,
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.textSecondary,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
         }
         if (value != null) {
+            Spacer(Modifier.width(12.dp))
             Text(value, color = c.textSecondary, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.width(4.dp))
-            Icon(Icons.Default.ChevronRight, null, tint = c.textTertiary, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.ChevronRight, null, tint = c.textTertiary, modifier = Modifier.size(18.dp))
         }
     }
     HorizontalDivider(color = c.hairline, modifier = Modifier.padding(horizontal = 20.dp))
@@ -687,12 +693,6 @@ fun PosterTile(
                     )
                 )
             )
-            Text(
-                (index + 1).toString().padStart(2, '0'),
-                color = Color.White.copy(alpha = .07f),
-                style = DyLikeType.timecode.copy(fontSize = 40.sp, lineHeight = 44.sp),
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 10.dp)
-            )
             SourceBadge(source, Modifier.align(Alignment.TopStart).padding(8.dp))
 
             if (duration != null) {
@@ -782,14 +782,13 @@ fun SourceCard(
     icon: ImageVector,
     title: String,
     detail: String,
-    tint: Color,
     status: String? = null,
     statusColor: Color = Color.Unspecified,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
     val c = LocalDyLikeColors.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).clip(shape)
             .background(c.surface)
@@ -799,10 +798,10 @@ fun SourceCard(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(tint.copy(alpha = .13f)),
+            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(c.surfaceRaised),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+            Icon(icon, null, tint = c.textSecondary, modifier = Modifier.size(22.dp))
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -820,7 +819,7 @@ fun SourceCard(
                             .background(if (statusColor != Color.Unspecified) statusColor else c.success)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text(status, style = DyLikeType.micro, color = c.textTertiary)
+                    Text(status, style = MaterialTheme.typography.bodySmall, color = c.textTertiary)
                 }
             }
             Text(
@@ -843,10 +842,10 @@ fun EmptyState(title: String, body: String, action: String? = null, onAction: ()
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            Modifier.size(66.dp).clip(RoundedCornerShape(20.dp)).background(c.accent.copy(alpha = .10f)),
+            Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)).background(c.surfaceRaised),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.MovieFilter, null, tint = c.accent, modifier = Modifier.size(30.dp))
+            Icon(Icons.Default.MovieFilter, null, tint = c.textSecondary, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.height(16.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
@@ -912,7 +911,11 @@ fun DyLikeSlider(
     }
 }
 
-data class NavBarItem(val key: String, val label: String, val icon: ImageVector)
+data class NavBarItem(
+    val key: String,
+    val label: String,
+    val icon: Int
+)
 
 @Composable
 fun FloatingNavBar(
@@ -941,14 +944,15 @@ fun FloatingNavBar(
             ) {
                 items.forEach { item ->
                     val selected = item.key == selectedKey
+                    val showItemLabel = showLabels || selected
                     val itemBackground by animateColorAsState(
-                        targetValue = if (selected) c.textPrimary.copy(alpha = .06f) else Color.Transparent,
-                        animationSpec = tween(220),
+                        targetValue = if (selected) c.accent.copy(alpha = .10f) else Color.Transparent,
+                        animationSpec = tween(160),
                         label = "navItemBackground"
                     )
                     val itemForeground by animateColorAsState(
                         targetValue = if (selected) c.accent else c.textSecondary,
-                        animationSpec = tween(220),
+                        animationSpec = tween(160),
                         label = "navItemForeground"
                     )
                     val itemHorizontalPadding by animateDpAsState(
@@ -970,18 +974,18 @@ fun FloatingNavBar(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            item.icon,
-                            if (showLabels || selected) null else item.label,
+                            painter = painterResource(item.icon),
+                            contentDescription = if (showItemLabel) null else item.label,
                             tint = itemForeground,
                             modifier = Modifier.size(22.dp)
                         )
                         AnimatedVisibility(
-                            visible = showLabels || selected,
+                            visible = showItemLabel,
                             enter = fadeIn(tween(160)) + expandHorizontally(tween(220)),
                             exit = fadeOut(tween(120)) + shrinkHorizontally(tween(220))
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(Modifier.width(7.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
                                     item.label,
                                     color = if (selected) c.textPrimary else c.textSecondary,
@@ -989,10 +993,6 @@ fun FloatingNavBar(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (selected) {
-                                    Spacer(Modifier.width(5.dp))
-                                    Box(Modifier.size(3.dp).clip(CircleShape).background(c.accent))
-                                }
                             }
                         }
                     }
@@ -1046,8 +1046,8 @@ fun ResumeCard(
     Box(
         modifier.aspectRatio(16f / 9f)
             .clip(CardShape)
-            .background(Brush.linearGradient(listOf(Color(0xFF1A2129), Color(0xFF4D3A48), Color(0xFF1B1310))))
-            .border(1.dp, Color.White.copy(alpha = .07f), CardShape)
+            .background(player.surface)
+            .border(1.dp, player.hairline, CardShape)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$title，$episode，剩余 $remaining"
             }
@@ -1064,19 +1064,8 @@ fun ResumeCard(
         }
         Box(
             Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .52f), Color.Transparent))
-            )
-        )
-        Box(
-            Modifier.fillMaxSize().background(
                 Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .76f)))
             )
-        )
-        Text(
-            "CONTINUE",
-            color = Color.White.copy(alpha = .55f),
-            style = DyLikeType.overline,
-            modifier = Modifier.align(Alignment.TopStart).padding(14.dp)
         )
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp)) {
             Text(
@@ -1124,16 +1113,8 @@ fun FloatingNavRail(
     modifier: Modifier = Modifier
 ) {
     val c = LocalDyLikeColors.current
-    val railWidth by animateDpAsState(
-        targetValue = if (showLabels) 96.dp else 72.dp,
-        animationSpec = tween(240),
-        label = "navRailWidth"
-    )
-    val itemHeight by animateDpAsState(
-        targetValue = if (showLabels) 64.dp else 52.dp,
-        animationSpec = tween(240),
-        label = "navRailItemHeight"
-    )
+    val railWidth = if (showLabels) 96.dp else 72.dp
+    val itemHeight = if (showLabels) 64.dp else 52.dp
     Box(
         modifier.fillMaxHeight().padding(horizontal = 14.dp, vertical = 16.dp),
         contentAlignment = Alignment.Center
@@ -1149,13 +1130,13 @@ fun FloatingNavRail(
                 items.forEach { item ->
                     val selected = item.key == selectedKey
                     val itemBackground by animateColorAsState(
-                        targetValue = if (selected) c.textPrimary.copy(alpha = .06f) else Color.Transparent,
-                        animationSpec = tween(220),
+                        targetValue = if (selected) c.accent.copy(alpha = .10f) else Color.Transparent,
+                        animationSpec = tween(160),
                         label = "navRailItemBackground"
                     )
                     val itemForeground by animateColorAsState(
                         targetValue = if (selected) c.accent else c.textSecondary,
-                        animationSpec = tween(220),
+                        animationSpec = tween(160),
                         label = "navRailItemForeground"
                     )
                     Box(
@@ -1172,32 +1153,20 @@ fun FloatingNavRail(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                item.icon,
-                                if (showLabels) null else item.label,
+                                painter = painterResource(item.icon),
+                                contentDescription = if (showLabels) null else item.label,
                                 tint = itemForeground,
                                 modifier = Modifier.size(24.dp)
                             )
-                            AnimatedVisibility(
-                                visible = showLabels,
-                                enter = fadeIn(tween(160)) + expandVertically(tween(220)),
-                                exit = fadeOut(tween(120)) + shrinkVertically(tween(220))
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        item.label,
-                                        color = if (selected) c.textPrimary else c.textSecondary,
-                                        style = DyLikeType.navLabel,
-                                        maxLines = 1
-                                    )
-                                }
+                            if (showLabels) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    item.label,
+                                    color = if (selected) c.textPrimary else c.textSecondary,
+                                    style = DyLikeType.navLabel,
+                                    maxLines = 1
+                                )
                             }
-                        }
-                        if (selected) {
-                            Box(
-                                Modifier.align(Alignment.CenterStart).padding(start = 9.dp)
-                                    .width(2.dp).height(20.dp).clip(CircleShape).background(c.accent)
-                            )
                         }
                     }
                 }

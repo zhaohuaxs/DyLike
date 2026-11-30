@@ -61,7 +61,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import me.lingci.dy.player.R
 import me.lingci.dy.player.ui.compose.components.AppIconButton
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.PrimaryButton
 import me.lingci.dy.player.ui.compose.components.SearchField
 import me.lingci.dy.player.ui.compose.theme.BrandHue
@@ -222,7 +221,6 @@ fun DanmakuBindingScreen(
         ) {
             AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back), onBack)
             Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                Kicker("DANMAKU")
                 Text(
                     stringResource(R.string.title_danmaku_binding),
                     style = MaterialTheme.typography.headlineSmall,

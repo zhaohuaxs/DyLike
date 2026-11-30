@@ -32,7 +32,6 @@ import me.lingci.dy.player.R
 import me.lingci.dy.player.ui.compose.components.AppIconButton
 import me.lingci.dy.player.ui.compose.components.AppIconImage
 import me.lingci.dy.player.ui.compose.components.GroupLabel
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.settings.SettingsNoteLine
 import me.lingci.dy.player.ui.compose.theme.BrandHue
 import me.lingci.dy.player.ui.compose.theme.DyLikeTheme
@@ -89,7 +88,6 @@ fun AboutScreen(
         ) {
             AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back), onBack)
             Column(Modifier.padding(start = 6.dp)) {
-                Kicker(stringResource(R.string.about_kicker))
                 Text(
                     stringResource(R.string.title_about),
                     style = MaterialTheme.typography.headlineSmall,

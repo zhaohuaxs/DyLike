@@ -37,8 +37,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.lingci.dy.player.R
 import me.lingci.dy.player.ui.compose.components.AppIconButton
-import me.lingci.dy.player.ui.compose.components.GroupLabel
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.theme.BrandHue
 import me.lingci.dy.player.ui.compose.theme.DyLikeTheme
 import me.lingci.dy.player.ui.compose.theme.LocalDyLikeColors
@@ -58,7 +56,6 @@ import me.lingci.lib.base.util.FileOperator
 @Composable
 internal fun SettingsDetailScaffold(
     title: String,
-    kicker: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     content: LazyListScope.() -> Unit
@@ -69,9 +66,8 @@ internal fun SettingsDetailScaffold(
             Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, end = 20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onBack)
+            AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back), onBack)
             Column(Modifier.padding(start = 6.dp)) {
-                Kicker(kicker)
                 Text(
                     title,
                     style = MaterialTheme.typography.headlineSmall,
@@ -130,7 +126,6 @@ fun PlaybackSettingsContent(
 ) {
     SettingsDetailScaffold(
         title = stringResource(R.string.settings_cat_playback),
-        kicker = "PLAYBACK",
         onBack = onBack
     ) {
         // 页标题已经写了「播放」，这里不再重复一个同名分组标签
@@ -166,7 +161,6 @@ fun LibrarySettingsContent(
 ) {
     SettingsDetailScaffold(
         title = stringResource(R.string.settings_cat_library),
-        kicker = "LIBRARY",
         onBack = onBack
     ) {
         librarySettings(state = state.library, onChange = onLibraryChange)
@@ -202,7 +196,6 @@ fun KernelSettingsContent(
 ) {
     SettingsDetailScaffold(
         title = stringResource(R.string.settings_kernel_title),
-        kicker = "PLAYER CORE",
         onBack = onBack
     ) {
         // 只放内核相关的项；实验室是独立分类，不跟内核混在一页
@@ -239,7 +232,6 @@ fun LabSettingsContent(
 ) {
     SettingsDetailScaffold(
         title = stringResource(R.string.settings_lab_title),
-        kicker = "LAB",
         onBack = onBack
     ) {
         labSettings(state = state.lab, onChange = onLabChange)
@@ -315,7 +307,6 @@ fun DanmakuSettingsContent(
 ) {
     SettingsDetailScaffold(
         title = stringResource(R.string.settings_danmaku_title),
-        kicker = "DANMAKU",
         onBack = onBack
     ) {
         danmakuSettings(

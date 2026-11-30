@@ -65,7 +65,6 @@ import kotlinx.coroutines.withContext
 import me.lingci.dy.player.R
 import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.ui.compose.components.AppIconButton
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.SortBar
 import me.lingci.dy.player.ui.compose.components.SortOption
 import me.lingci.dy.player.ui.compose.components.ThumbCache
@@ -143,7 +142,6 @@ fun LikesScreen(
         ) {
             AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back), onBack)
             Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                Kicker("MY FAVORITES")
                 Text(
                     stringResource(R.string.title_likes),
                     style = MaterialTheme.typography.headlineSmall,

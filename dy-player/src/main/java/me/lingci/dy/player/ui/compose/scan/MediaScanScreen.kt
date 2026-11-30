@@ -57,7 +57,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import me.lingci.dy.player.R
 import me.lingci.dy.player.ui.compose.components.AppIconButton
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.theme.BrandHue
 import me.lingci.dy.player.ui.compose.theme.DyLikeTheme
 import me.lingci.dy.player.ui.compose.theme.DyLikeType
@@ -161,7 +160,6 @@ fun MediaScanScreen(
             ) {
                 AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onBack)
                 Column(Modifier.padding(start = 6.dp)) {
-                    Kicker("SCAN LOCAL MEDIA")
                     Text("扫描本地媒体", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
                 }
             }

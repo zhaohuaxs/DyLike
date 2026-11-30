@@ -60,14 +60,14 @@ fun dyLikeColors(
     return if (dark) {
         DyLikeColors(
             dark = true,
-            background = Color(0xFF0A0A0D),
-            surface = Color(0xFF111115),
-            surfaceRaised = Color(0xFF18181E),
-            surfaceOverlay = Color(0xFF202026),
+            background = Color(0xFF0E1116),
+            surface = Color(0xFF171A21),
+            surfaceRaised = Color(0xFF20242C),
+            surfaceOverlay = Color(0xFF20242C),
             hairline = Color.White.copy(alpha = .08f),
-            textPrimary = Color(0xFFF2EEE6),
-            textSecondary = Color(0xFFA9A399),
-            textTertiary = Color(0xFF8A837A),
+            textPrimary = Color(0xFFF5F7FA),
+            textSecondary = Color(0xFFB4BAC5),
+            textTertiary = Color(0xFF8B93A1),
             accent = accent,
             onAccent = onAccent,
             ambient = ambient,
@@ -82,14 +82,14 @@ fun dyLikeColors(
     } else {
         DyLikeColors(
             dark = false,
-            background = Color(0xFFF3F0E9),
-            surface = Color(0xFFFAF8F3),
-            surfaceRaised = Color(0xFFFFFFFF),
+            background = Color(0xFFF6F7F9),
+            surface = Color(0xFFFFFFFF),
+            surfaceRaised = Color(0xFFF9FAFB),
             surfaceOverlay = Color(0xFFFFFFFF),
-            hairline = Color(0xFF1E1B17).copy(alpha = .10f),
-            textPrimary = Color(0xFF1E1B17),
-            textSecondary = Color(0xFF5E5850),
-            textTertiary = Color(0xFF6E675E),
+            hairline = Color(0xFF1F2329).copy(alpha = .08f),
+            textPrimary = Color(0xFF1F2329),
+            textSecondary = Color(0xFF5F6673),
+            textTertiary = Color(0xFF697180),
             accent = accent,
             onAccent = onAccent,
             ambient = ambient,
@@ -114,8 +114,8 @@ val LocalPlayerColors = staticCompositionLocalOf<DyLikeColors> {
 
 val DyLikeShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(9.dp),
+    small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )

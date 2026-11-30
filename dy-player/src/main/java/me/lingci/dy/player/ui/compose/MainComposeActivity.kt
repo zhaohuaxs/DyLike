@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -405,9 +401,9 @@ private fun ComposeApp(
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val tabs = listOf(
-        NavBarItem(Dest.Library, stringResource(R.string.title_media), Icons.Default.VideoLibrary),
-        NavBarItem(Dest.Sources, stringResource(R.string.title_source), Icons.Default.Dns),
-        NavBarItem(Dest.Me, stringResource(R.string.title_mine), Icons.Default.Person)
+        NavBarItem(Dest.Library, stringResource(R.string.title_media), R.drawable.ic_media),
+        NavBarItem(Dest.Sources, stringResource(R.string.title_source), R.drawable.ic_source),
+        NavBarItem(Dest.Me, stringResource(R.string.title_mine), R.drawable.ic_media_settings)
     )
 
     // 首次进入自动打开扫描页并开始扫描，与旧页的首次扫描时机一致。

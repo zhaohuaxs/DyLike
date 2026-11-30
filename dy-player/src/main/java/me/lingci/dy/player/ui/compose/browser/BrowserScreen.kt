@@ -70,7 +70,6 @@ import me.lingci.dy.player.entity.SourceData
 import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.ui.compose.components.AppIconButton
 import me.lingci.dy.player.ui.compose.components.EmptyState
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.MetaChip
 import me.lingci.dy.player.ui.compose.components.SearchField
 import me.lingci.dy.player.ui.compose.components.SortBar
@@ -277,7 +276,6 @@ private fun BrowserContent(
         ) {
             AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back), onBack)
             Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                Kicker("FILE BROWSER")
                 Text(
                     title,
                     style = MaterialTheme.typography.headlineSmall,

@@ -38,7 +38,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import me.lingci.dy.player.R
 import me.lingci.dy.player.ui.compose.components.AppIconButton
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.SettingRow
 import me.lingci.dy.player.ui.compose.settings.SettingsNoteLine
 import me.lingci.dy.player.ui.compose.theme.BrandHue
@@ -183,7 +182,6 @@ fun BackupsScreen(
         ) {
             AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back), onBack)
             Column(Modifier.padding(start = 6.dp)) {
-                Kicker("BACKUP")
                 Text(
                     stringResource(R.string.title_backup_restore),
                     style = MaterialTheme.typography.headlineSmall,

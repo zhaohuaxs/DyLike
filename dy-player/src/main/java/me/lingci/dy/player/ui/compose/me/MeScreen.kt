@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -34,7 +33,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import me.lingci.dy.player.R
 import me.lingci.dy.player.core.DyPlayerCore
 import me.lingci.dy.player.ui.compose.components.GroupLabel
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.ScreenTitle
 import me.lingci.dy.player.ui.compose.components.SettingRow
 import me.lingci.dy.player.ui.compose.settings.KernelSettingsState
@@ -43,7 +41,6 @@ import me.lingci.dy.player.ui.compose.settings.SettingsNoteLine
 import me.lingci.dy.player.ui.compose.settings.SettingsState
 import me.lingci.dy.player.ui.compose.settings.SettingsViewModel
 import me.lingci.dy.player.ui.compose.settings.settingsViewModel
-import me.lingci.dy.player.ui.compose.settings.themeSummary
 import me.lingci.dy.player.ui.compose.theme.BrandHue
 import me.lingci.dy.player.ui.compose.theme.DyLikeTheme
 import me.lingci.dy.player.ui.compose.theme.DyLikeType
@@ -67,9 +64,6 @@ private const val PENDING = "—"
  */
 @Composable
 fun MeScreen(
-    themeMode: ThemeMode,
-    brand: BrandHue,
-    dynamicColor: Boolean,
     version: String,
     onTheme: () -> Unit,
     onLibrary: () -> Unit,
@@ -88,9 +82,6 @@ fun MeScreen(
     MeContent(
         state = state,
         settings = settingsState,
-        themeMode = themeMode,
-        brand = brand,
-        dynamicColor = dynamicColor,
         version = version,
         onTheme = onTheme,
         onLibrary = onLibrary,
@@ -109,9 +100,6 @@ fun MeScreen(
 fun MeContent(
     state: MeUiState,
     settings: SettingsState,
-    themeMode: ThemeMode,
-    brand: BrandHue,
-    dynamicColor: Boolean,
     version: String,
     onTheme: () -> Unit,
     onLibrary: () -> Unit,
@@ -124,13 +112,10 @@ fun MeContent(
     onMigration: () -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
-        item { ScreenTitle("我的", kicker = "PROFILE & SETTINGS") }
+        item { ScreenTitle(stringResource(R.string.title_mine)) }
         item {
             ProfileCard(
                 state = state,
-                themeMode = themeMode,
-                brand = brand,
-                dynamicColor = dynamicColor,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
         }
@@ -215,64 +200,71 @@ fun MeContent(
                 onFeedback
             )
         }
-        item { SettingsNoteLine("DyLike $version") }
+        item { SettingsNoteLine(stringResource(R.string.profile_version, version)) }
 
         item { Spacer(Modifier.height(96.dp)) }
     }
 }
 
 /** 内核摘要：让用户不进页面就知道现在跑的是哪个内核 */
+@Composable
 private fun kernelSummary(kernel: KernelSettingsState): String {
     fun label(core: DyPlayerCore) = if (core == DyPlayerCore.MPV) "MPV" else "Exo"
-    return "长视频 ${label(kernel.longVideoCore)} · 短视频 ${label(kernel.shortVideoCore)}"
+    return stringResource(
+        R.string.profile_kernel_summary,
+        label(kernel.longVideoCore),
+        label(kernel.shortVideoCore)
+    )
 }
 
 @Composable
 private fun ProfileCard(
     state: MeUiState,
-    themeMode: ThemeMode,
-    brand: BrandHue,
-    dynamicColor: Boolean,
     modifier: Modifier = Modifier
 ) {
     val c = LocalDyLikeColors.current
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier.fillMaxWidth().clip(shape)
-            .background(Brush.linearGradient(listOf(c.ambient.copy(alpha = .30f), c.surface, c.surface)))
+            .background(c.surface)
             .border(1.dp, c.hairline, shape)
             .padding(20.dp)
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(58.dp).clip(RoundedCornerShape(18.dp)).background(c.accent.copy(alpha = .14f)),
+                    Modifier.size(50.dp).clip(RoundedCornerShape(14.dp)).background(c.surfaceRaised),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Theaters, null, tint = c.accent, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Default.Theaters, null, tint = c.accent, modifier = Modifier.size(26.dp))
                 }
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Kicker("PRIVATE CINEMA")
-                    Spacer(Modifier.height(3.dp))
-                    Text("DyLike", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-                    Text("你的私人视频空间", style = DyLikeType.meta, color = c.textSecondary)
+                    Text("DyLike", style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
+                    Text(
+                        stringResource(R.string.profile_tagline),
+                        style = DyLikeType.meta,
+                        color = c.textSecondary,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
                 }
-                Text("V2", style = DyLikeType.timecode, color = c.accent)
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             HorizontalDivider(color = c.hairline)
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                StatBlock(state.mediaCount?.toString() ?: PENDING, "影片")
-                StatBlock(state.sourceCount?.toString() ?: PENDING, "来源")
-                StatBlock(state.monthPlayCount?.toString() ?: PENDING, "本月观看")
-            }
             Spacer(Modifier.height(12.dp))
-            Text(
-                themeSummary(themeMode, brand, dynamicColor),
-                style = DyLikeType.micro,
-                color = c.textTertiary
-            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                StatBlock(
+                    state.mediaCount?.toString() ?: PENDING,
+                    stringResource(R.string.profile_stat_media)
+                )
+                StatBlock(
+                    state.sourceCount?.toString() ?: PENDING,
+                    stringResource(R.string.profile_stat_sources)
+                )
+                StatBlock(
+                    state.monthPlayCount?.toString() ?: PENDING,
+                    stringResource(R.string.profile_stat_month_plays)
+                )
+            }
         }
     }
 }
@@ -282,7 +274,7 @@ private fun StatBlock(value: String, label: String) {
     val c = LocalDyLikeColors.current
     Column {
         Text(value, style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
-        Text(label, style = DyLikeType.micro, color = c.textTertiary)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = c.textTertiary)
     }
 }
 
@@ -295,9 +287,6 @@ private fun MeContentPreview() {
             settings = SettingsState(
                 player = PlaybackSettingsState(longVideoMode = true, autoNext = true, loopList = true)
             ),
-            themeMode = ThemeMode.Dark,
-            brand = BrandHue.Purple,
-            dynamicColor = false,
             version = "2.0.0",
             onTheme = {},
             onLibrary = {},

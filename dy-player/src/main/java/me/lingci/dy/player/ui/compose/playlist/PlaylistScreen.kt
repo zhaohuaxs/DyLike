@@ -57,7 +57,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import me.lingci.dy.player.R
 import me.lingci.dy.player.ui.compose.components.AppIconButton
-import me.lingci.dy.player.ui.compose.components.Kicker
 import me.lingci.dy.player.ui.compose.components.SortBar
 import me.lingci.dy.player.ui.compose.components.SortOption
 import me.lingci.dy.player.ui.compose.theme.BrandHue
@@ -142,7 +141,6 @@ fun PlaylistScreen(
         ) {
             AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onBack)
             Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                Kicker("PLAYLISTS")
                 Text("播放列表", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             }
             AppIconButton(Icons.Default.Add, "新建", { showCreate = true })
