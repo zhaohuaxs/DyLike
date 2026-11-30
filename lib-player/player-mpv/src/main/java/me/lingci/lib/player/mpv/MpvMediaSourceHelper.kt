@@ -15,30 +15,26 @@ class MpvMediaSourceHelper(private val context: Context) {
      * @param headers HTTP请求头映射
      */
     fun setHeaders(mpv: MPV, headers: MutableMap<String, String>) {
-        if (headers.isNotEmpty()) {
-            try {
-                // 处理User-Agent
-                if (headers.containsKey("User-Agent")) {
-                    val value = headers.remove("User-Agent")
-                    if (!value.isNullOrBlank()) {
-                        mpv.setPropertyString("user-agent", value)
-                        L.d("Set user-agent: $value")
-                    }
-                }
-
-                // 处理其他HTTP头
-                if (headers.isNotEmpty()) {
-                    val headersString = headers.map {
-                        "${it.key}: ${it.value.replace(",", "\\,")}"
-                    }.joinToString(",")
-                    mpv.setPropertyString("http-header-fields", headersString)
-                    L.d("Set HTTP headers: $headersString")
-                }
-            } catch (e: Exception) {
-                L.e("Failed to set HTTP headers: ${e.message}")
+        try {
+            val snapshot = headers.toMap()
+            val userAgent = snapshot.entries
+                .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+                ?.value
+            if (!userAgent.isNullOrBlank()) {
+                mpv.setPropertyString("user-agent", userAgent)
+                L.d("Set user-agent")
             }
-        } else {
-            mpv.setPropertyString("http-header-fields", "")
+
+            val headerFields = snapshot.entries
+                .filterNot { it.key.equals("User-Agent", ignoreCase = true) }
+                .map { "${it.key}: ${it.value.replace(",", "\\,")}" }
+                .joinToString(",")
+            mpv.setPropertyString("http-header-fields", headerFields)
+            if (headerFields.isNotEmpty()) {
+                L.d("Set HTTP headers keys=${snapshot.keys.joinToString(",")}")
+            }
+        } catch (e: Exception) {
+            L.e("Failed to set HTTP headers: ${e.javaClass.simpleName}")
         }
     }
     
@@ -50,9 +46,11 @@ class MpvMediaSourceHelper(private val context: Context) {
     fun setHeadersForUrl(mpv: MPV, url: String, headers: MutableMap<String, String>) {
         if (url.isEmpty() || headers.isEmpty()) return
         
-        val headersString = headers.map {
-            "${it.key}: ${it.value.replace(",", "\\,")}"
-        }.joinToString(",")
+        val headersString = headers.entries
+            .filterNot { it.key.equals("User-Agent", ignoreCase = true) }
+            .map { "${it.key}: ${it.value.replace(",", "\\,")}" }
+            .joinToString(",")
+        if (headersString.isEmpty()) return
         urlHeadersMap[url] = headersString
         
         // 如果是当前正在加载的URL，立即应用
@@ -63,10 +61,10 @@ class MpvMediaSourceHelper(private val context: Context) {
                     setHeaders(mpv, headers)
                 }
             } catch (e: Exception) {
-                L.e("Failed to check current URL for headers: ${e.message}")
+                L.e("Failed to check current URL for headers: ${e.javaClass.simpleName}")
             }
         } catch (e: Exception) {
-            L.e("Failed to setup network settings: ${e.message}")
+            L.e("Failed to setup network settings: ${e.javaClass.simpleName}")
         }
     }
     

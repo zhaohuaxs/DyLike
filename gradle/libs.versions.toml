@@ -64,6 +64,7 @@ androidx-media = "1.7.0"
 mpv-android-lib = "0.1.12"
 sevenz = "16.02-2.03"
 jcifs-ng = "2.1.10"
+nanohttpd = "2.3.1"
 
 [libraries]
 androidx-activity = { module = "androidx.activity:activity-ktx", version.ref = "activity" }
@@ -141,6 +142,7 @@ pdfbox = { module = "com.tom-roush:pdfbox-android", version.ref = "pdfbox" }
 sevenz = { module = "com.sorrowblue.sevenzipjbinding:7-Zip-JBinding-4Android", version.ref = "sevenz" }
 # smb
 jcifs-ng = { module = "eu.agno3.jcifs:jcifs-ng", version.ref = "jcifs-ng" }
+nanohttpd = { module = "org.nanohttpd:nanohttpd", version.ref = "nanohttpd" }
 
 test-junit = { module = "junit:junit", version.ref = "junit" }
 kxml2 = { module = "net.sf.kxml:kxml2", version.ref = "kxml2" }

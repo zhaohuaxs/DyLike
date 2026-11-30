@@ -44,5 +44,9 @@ dependencies {
     api(project(":lib-base"))
     api(project(":lib-player:dkplayer-java"))
     api(libs.mpv.android.lib)
+    implementation(libs.nanohttpd)
+
+    testImplementation(libs.test.junit)
+    testImplementation(libs.test.mockk)
 
 }

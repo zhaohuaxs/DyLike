@@ -13,12 +13,16 @@ import `is`.xyz.mpv.MPV
 import `is`.xyz.mpv.MPV.mpvEvent
 import `is`.xyz.mpv.MPVNode
 import `is`.xyz.mpv.Utils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.lingci.lib.base.util.Log
 import me.lingci.lib.base.util.logD
+import me.lingci.lib.player.mpv.smb.SmbExternalTrackSource
+import me.lingci.lib.player.mpv.smb.SmbHttpBridge
 import me.lingci.lib.player.mpv.track.MpvMediaInfoProvider
 import me.lingci.lib.player.mpv.track.MpvTrackManager
 import me.lingci.lib.player.mpv.track.TrackInfo
@@ -80,6 +84,9 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
     private var currentPath = ""
     private var pendingPath: String? = null
     private var pendingHeaders: Map<String, String>? = null
+    private var activeBridgeStreamId: String? = null
+    private var pendingBridgeStreamId: String? = null
+    private val externalBridgeStreams = mutableMapOf<String, String>()
     @Volatile
     private var hasAttachedSurface = false
 
@@ -91,6 +98,7 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
     private var bufferingReported = false
     private var preparedNotified = false
     private var firstFrameNotified = false
+    private var nativeLoadActive = false
 
     /**
      * 缓冲状态看门狗：mpv 的 seeking / paused-for-cache 属性事件可能丢失或延迟，
@@ -572,22 +580,79 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
     }
 
     override fun addExternalTrack(request: ExternalTrackRequest): Boolean {
+        val isSmb = request.uri.scheme.equals("smb", ignoreCase = true)
+        if (isSmb) {
+            L.w("MPV external SMB track requires asynchronous registration")
+            return false
+        }
+        return addExternalTrackPrepared(request, null)
+    }
+
+    override fun addExternalTrackAsync(
+        request: ExternalTrackRequest,
+        callback: (Boolean) -> Unit,
+    ) {
+        val isSmb = request.uri.scheme.equals("smb", ignoreCase = true)
+        if (!isSmb) {
+            callback(addExternalTrack(request))
+            return
+        }
+        if (isReleased || isReleasing || isNativeDestroyed) {
+            callback(false)
+            return
+        }
+
+        playerScopeIO.launch {
+            var externalSource: SmbExternalTrackSource.Resolved? = null
+            var handedOff = false
+            val success = try {
+                externalSource = SmbExternalTrackSource.open(request.uri.toString(), request.headers)
+                withContext(Dispatchers.Main) {
+                    if (isReleased || isReleasing || isNativeDestroyed || !isMpvInitialized) {
+                        false
+                    } else {
+                        handedOff = true
+                        addExternalTrackPrepared(request, externalSource)
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                L.w("MPV external SMB track registration failed: ${error.javaClass.simpleName}")
+                false
+            } finally {
+                if (!handedOff) {
+                    externalSource?.let { releaseBridgeStream(it.streamId) }
+                }
+            }
+            withContext(Dispatchers.Main) { callback(success) }
+        }
+    }
+
+    private fun addExternalTrackPrepared(
+        request: ExternalTrackRequest,
+        externalSource: SmbExternalTrackSource.Resolved?,
+    ): Boolean {
         if (!isMpvInitialized || isNativeDestroyed) return false
-        if (request.headers.isNotEmpty()) {
+        val isSmb = request.uri.scheme.equals("smb", ignoreCase = true)
+        L.d("MPV external track add type=${request.type} bridge=$isSmb")
+        if (!isSmb && request.headers.isNotEmpty()) {
             L.w("MPV external track headers are not supported")
             return false
         }
-        val path = if (request.uri.scheme == null || request.uri.scheme == "file") {
+        val path = externalSource?.url ?: if (request.uri.scheme == null || request.uri.scheme == "file") {
             request.uri.path ?: request.uri.toString()
         } else {
             request.uri.toString()
         }
+        externalSource?.let { externalBridgeStreams[it.url] = it.streamId }
         val flags = if (request.selectAfterAdd) "select" else "auto"
         val success = when (request.type) {
             MediaTrackType.AUDIO -> trackManager.addExternalAudio(mpv, path, flags, request.title, request.language)
             MediaTrackType.SUBTITLE -> trackManager.addExternalSubtitle(mpv, path, flags, request.title, request.language)
             else -> false
         }
+        if (!success) releaseExternalBridgeStream(path)
         if (success) refreshObservedState()
         return success
     }
@@ -601,8 +666,17 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
             MediaTrackType.SUBTITLE -> TrackType.SUBTITLE
             MediaTrackType.UNKNOWN -> return false
         }
+        val track = when (key.type) {
+            MediaTrackType.VIDEO -> trackManager.videoTracks
+            MediaTrackType.AUDIO -> trackManager.audioTracks
+            MediaTrackType.SUBTITLE -> trackManager.subtitleTracks
+            MediaTrackType.UNKNOWN -> emptyList()
+        }.firstOrNull { it.id == trackId }
         val success = trackManager.removeTrack(mpv, trackId, type)
-        if (success) notifyMediaTracksChanged()
+        if (success) {
+            releaseExternalBridgeStream(track?.filePath)
+            notifyMediaTracksChanged()
+        }
         return success
     }
 
@@ -827,8 +901,48 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
         }
     }
 
+    private fun releaseBridgeStream(streamId: String?) {
+        streamId?.let(SmbHttpBridge::release)
+    }
+
+    private fun releaseActiveBridgeStream() {
+        val streamId = activeBridgeStreamId
+        activeBridgeStreamId = null
+        releaseBridgeStream(streamId)
+    }
+
+    private fun releaseExternalBridgeStream(path: String?) {
+        val streamId = path?.let(externalBridgeStreams::remove) ?: return
+        releaseBridgeStream(streamId)
+    }
+
+    private fun releaseExternalBridgeStreams() {
+        if (externalBridgeStreams.isEmpty()) return
+        val count = externalBridgeStreams.size
+        externalBridgeStreams.values.forEach(::releaseBridgeStream)
+        externalBridgeStreams.clear()
+        L.d("SMB_BRIDGE release external tracks=$count")
+    }
+
+    private fun releaseBridgeSources() {
+        val pending = pendingBridgeStreamId
+        pendingBridgeStreamId = null
+        releaseBridgeStream(pending)
+        releaseActiveBridgeStream()
+        releaseExternalBridgeStreams()
+    }
+
     private fun preparePlaybackRequest(path: String, headers: Map<String, String>?) {
         if (isReleasing || isReleased || isNativeDestroyed) return
+        releaseExternalBridgeStreams()
+        val bridgeStreamId = SmbHttpBridge.streamIdFromUrl(path)
+        if (pendingBridgeStreamId != null && pendingBridgeStreamId != bridgeStreamId) {
+            releaseBridgeStream(pendingBridgeStreamId)
+        }
+        if (activeBridgeStreamId != null && activeBridgeStreamId != bridgeStreamId) {
+            releaseActiveBridgeStream()
+        }
+        pendingBridgeStreamId = bridgeStreamId
         pendingPath = path
         pendingHeaders = headers?.toMap()
 
@@ -864,10 +978,19 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
             SurfaceRenderTrace.d("MpvMediaPlayer", "defer loadfile initialized=$isMpvInitialized nativeDestroyed=$isNativeDestroyed attached=$hasAttachedSurface audioOnly=$audioOnlyMode path=$path")
             return
         }
+        if (nativeLoadActive) {
+            // stop 与 loadfile 之间的 END_FILE 是旧文件事件，必须等它到达再装载新文件，
+            // 否则旧 END_FILE 会把新文件的 mIsPreparing 清掉。
+            L.d("Defer loadfile until previous END_FILE, path=$path")
+            SurfaceRenderTrace.d("MpvMediaPlayer", "defer loadfile until previous END_FILE path=$path")
+            return
+        }
 
         pendingPath = null
         val headers = pendingHeaders
         pendingHeaders = null
+        activeBridgeStreamId = pendingBridgeStreamId
+        pendingBridgeStreamId = null
         mMediaSourceHelper.setHeaders(mpv, headers?.toMutableMap() ?: mutableMapOf())
 
         try {
@@ -877,6 +1000,7 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
                 safeSetVoNull()
                 mpv.setOptionString("force-window", "no")
             }
+            nativeLoadActive = true
             mpv.command("loadfile", path, "replace")
             // D1: 切换源后恢复视频轨，mpv 会自动选轨并渲染新首帧
             if (videoSuppressedForSwitch) {
@@ -889,8 +1013,10 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
                 }
             }
         } catch (e: Exception) {
-            L.e("Error loading file: ${e.message}")
-            SurfaceRenderTrace.e("MpvMediaPlayer", "loadfile failed: ${e.message}")
+            nativeLoadActive = false
+            L.e("Error loading file: ${e.javaClass.simpleName}")
+            SurfaceRenderTrace.e("MpvMediaPlayer", "loadfile failed: ${e.javaClass.simpleName}")
+            releaseActiveBridgeStream()
             if (!isReleasing && !isReleased && !isNativeDestroyed) {
                 mPlayerEventListener?.onError()
             }
@@ -900,14 +1026,25 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
 
     override fun setDataSource(path: String?, headers: Map<String, String>?) {
         if (isReleasing || isReleased || isNativeDestroyed) return
-        Log.d(this, "setDataSource", path , currentPath)
-        currentPath = path?:""
+        val bridgeStreamId = SmbHttpBridge.streamIdFromUrl(path)
+        Log.d(this, "setDataSource", "bridge=${bridgeStreamId != null}", "pathLength=${path?.length ?: 0}")
         if (path.isNullOrBlank()) {
+            currentPath = ""
+            releaseBridgeSources()
             return
         }
+        if (bridgeStreamId != null && !SmbHttpBridge.contains(bridgeStreamId)) {
+            L.e("SMB bridge stream is no longer registered")
+            mPlayerEventListener?.onError()
+            return
+        }
+        currentPath = path
         ensureInitializedForPlayback()
-        if (!isMpvInitialized || isNativeDestroyed) return
-        preparePlaybackRequest(path, headers)
+        if (!isMpvInitialized || isNativeDestroyed) {
+            releaseBridgeStream(bridgeStreamId)
+            return
+        }
+        preparePlaybackRequest(path, if (bridgeStreamId == null) headers else emptyMap())
         flushPendingLoadIfReady()
     }
 
@@ -951,6 +1088,7 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
         playbackHasStarted = false
         pendingPath = null
         pendingHeaders = null
+        releaseBridgeSources()
         if (isMpvInitialized && !isNativeDestroyed) {
             safeStop()
             // 不设置vo = "null"，保持当前vo设置，避免重新播放时无画面
@@ -992,9 +1130,11 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
         isReleasing = true
         mIsPreparing = false
         playbackHasStarted = false
+        nativeLoadActive = false
         currentPath = ""
         pendingPath = null
         pendingHeaders = null
+        releaseBridgeSources()
 
         try {
             safeRemoveObserver()
@@ -1527,6 +1667,7 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
             mpvEvent.MPV_EVENT_SHUTDOWN -> {
                 lastEventLabel = "shutdown"
                 playbackHasStarted = false
+                nativeLoadActive = false
                 mIsPreparing = false
                 val unexpected = !isReleasing
                 val listener = mPlayerEventListener
@@ -1535,6 +1676,7 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
                 hasAttachedSurface = false
                 hasNativeCreated = false
                 isNativeDestroyed = true
+                releaseBridgeSources()
                 if (unexpected && listener != null) {
                     // 不能静默失活：会话层需要清理旧实例/展示错误。
                     Handler(Looper.getMainLooper()).post { listener.onError() }
@@ -1543,6 +1685,7 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
             }
             mpvEvent.MPV_EVENT_START_FILE -> {
                 lastEventLabel = "start_file"
+                nativeLoadActive = true
                 SurfaceRenderTrace.d("MpvMediaPlayer", "event START_FILE pending=${pendingPath != null} attached=$hasAttachedSurface")
                 if (this.statsLuaMode > 0 && !playbackHasStarted) {
                     mpv.command("script-binding", "stats/display-page-${this.statsLuaMode}-toggle")
@@ -1572,14 +1715,21 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
             mpvEvent.MPV_EVENT_END_FILE -> {
                 lastEventLabel = "end_file"
                 playbackHasStarted = false
-                mIsPreparing = false
+                nativeLoadActive = false
+                val hasPendingSource = pendingPath != null
+                if (!hasPendingSource) {
+                    mIsPreparing = false
+                }
                 val endFileInfo = parseEndFileInfo(data)
                 lastEndFileReason = endFileInfo.reason
                 lastEndFileError = endFileInfo.error
-                L.d("MPV end-file reason=${endFileInfo.reason} error=${endFileInfo.error} releasing=$isReleasing")
-                SurfaceRenderTrace.d("MpvMediaPlayer", "event END_FILE reason=${endFileInfo.reason} error=${endFileInfo.error} releasing=$isReleasing")
+                L.d("MPV end-file reason=${endFileInfo.reason} error=${endFileInfo.error} releasing=$isReleasing pending=$hasPendingSource")
+                SurfaceRenderTrace.d("MpvMediaPlayer", "event END_FILE reason=${endFileInfo.reason} error=${endFileInfo.error} releasing=$isReleasing pending=$hasPendingSource")
                 when {
                     isReleasing -> {
+                    }
+                    hasPendingSource -> {
+                        L.d("Finish previous file before loading pending source")
                     }
                     endFileInfo.reason == "eof" -> {
                         playerScopeMain.launch {
@@ -1597,6 +1747,7 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
                         L.d("Ignore end-file event for reason=${endFileInfo.reason}")
                     }
                 }
+                flushPendingLoadIfReady()
             }
             mpvEvent.MPV_EVENT_VIDEO_RECONFIG -> {
                 lastEventLabel = "video_reconfig"

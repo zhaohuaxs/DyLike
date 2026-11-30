@@ -21,6 +21,10 @@ data class ExternalTrackRequest(
 interface ExternalTrackController {
     fun addExternalTrack(request: ExternalTrackRequest): Boolean
 
+    fun addExternalTrackAsync(request: ExternalTrackRequest, callback: (Boolean) -> Unit) {
+        callback(addExternalTrack(request))
+    }
+
     fun removeExternalTrack(key: MediaTrackKey): Boolean {
         return false
     }

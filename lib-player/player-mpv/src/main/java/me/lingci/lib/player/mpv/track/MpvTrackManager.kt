@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import xyz.doikki.videoplayer.util.L
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -222,7 +223,18 @@ class MpvTrackManager {
                 TrackType.AUDIO -> "audio"
                 TrackType.SUBTITLE -> "sub"
             }
-            mpv.command("track-remove", "$typeArg/$trackId")
+            mpv.command("$typeArg-remove", trackId.toString())
+            val node = mpv.getPropertyNode("track-list") ?: return false
+            val tracks = JSONArray(node.toJson())
+            val stillPresent = (0 until tracks.length()).any { index ->
+                val track = tracks.optJSONObject(index)
+                track?.optString("type") == typeArg && track.optInt("id", -1) == trackId
+            }
+            if (stillPresent) {
+                L.w("MpvTrackManager Track still present: $typeArg/$trackId")
+                return false
+            }
+            updateFromMPVNode(node)
             L.d("MpvTrackManager Removed track: $typeArg/$trackId")
             true
         } catch (e: Exception) {
