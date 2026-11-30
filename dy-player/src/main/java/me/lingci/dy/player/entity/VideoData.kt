@@ -117,7 +117,7 @@ data class VideoData(
      * 注意：此方法可能阻塞，禁止在主线程调用，必须在IO线程执行。
      */
     fun playUrl(): String {
-        Log.d(this@VideoData, this)
+        Log.d(this@VideoData, "playUrl", type)
         return if (type == StorageType.WEBDAV && videoUrl.startsWith("http")) {
             RedirectResolver.getRedirectUrl(videoUrl, headers)
         } else {

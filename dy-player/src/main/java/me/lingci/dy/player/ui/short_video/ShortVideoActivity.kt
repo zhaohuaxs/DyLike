@@ -2,6 +2,7 @@ package me.lingci.dy.player.ui.short_video
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.os.Build
@@ -32,6 +33,8 @@ import me.lingci.dy.player.core.PlayRequest
 import me.lingci.dy.player.core.PlayRequestGate
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.VideoData
+import me.lingci.dy.player.playback.PlaybackSourceResolver
+import me.lingci.dy.player.playback.PlaybackSourceResolver.ResolvedPlaybackSource
 import me.lingci.dy.player.room.DatabaseManager
 import me.lingci.dy.player.room.entity.Favorite
 import me.lingci.dy.player.ui.long_video.HistorySource
@@ -64,6 +67,7 @@ import me.lingci.lib.base.util.safeGetParcelable
 import me.lingci.lib.base.util.safeGetParcelableArrayList
 import me.lingci.lib.base.util.ToastUtil
 import me.lingci.lib.player.danmaku.PlayerInitializer
+import me.lingci.lib.player.mpv.smb.SmbHttpBridge
 import me.lingci.lib.player.subtitle.SubtitleCueProvider
 import me.lingci.lib.player.track.ExternalTrackController
 import me.lingci.lib.player.widget.component.SubtitleControlView
@@ -226,6 +230,9 @@ class ShortVideoActivity : BaseActivity() {
     private var mNextPreloadedPos = -1
     private var mNextPreloadTargetPos = -1
     private var mNextPreloadJob: Job? = null
+    private var mActiveBridgeStreamId: String? = null
+    private var mNextPreloadStreamId: String? = null
+    private var mNextPreloadBackendKey: String? = null
     // 方向预测已能提前预备回滑目标，旧播放器不再需要长时间驻留；缩短并存实例窗口
     private val mNextPreloadReleaseDelayMs = 120L
     /** 本次拖动已锁定的方向预测目标，用于去重，避免每帧 onPageScrolled 反复重建预载。 */
@@ -564,6 +571,7 @@ class ShortVideoActivity : BaseActivity() {
     private fun ensureVideoViewConstructed() {
         if (::mVideoView.isInitialized) return
         mVideoView = CustomVideoView(this)
+        installRetryRequestListener(mVideoView)
         applyConfiguredPlaybackCore()
         mVideoView.setLooping(PlayerInitializer.Player.shortAutoNext.not())
         mController = ShortVideoController(this)
@@ -581,6 +589,21 @@ class ShortVideoActivity : BaseActivity() {
         mVideoView.setAudioFadeInDuration(spUtil.audioFadeInDuration)
         mVideoView.setAudioFadeOutDuration(spUtil.audioFadeOutDuration)
         mVideoView.addOnStateChangeListener(createMainStateListener(mVideoView))
+    }
+
+    private fun installRetryRequestListener(videoView: CustomVideoView) {
+        videoView.setRetryRequestListener { resetPosition ->
+            if (mActiveBridgeStreamId == null) {
+                false
+            } else {
+                if (resetPosition && mCurPos in mVideoList.indices) {
+                    (VideoViewManager.getConfig().mProgressManager as? ProgressManagerImpl)
+                        ?.clearSavedProgressByUrl(mVideoList[mCurPos].videoUrl)
+                }
+                startPlay(mCurPos, force = true)
+                true
+            }
+        }
     }
 
     private fun createMainStateListener(targetView: CustomVideoView): OnStateChangeListener {
@@ -857,20 +880,28 @@ class ShortVideoActivity : BaseActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    private fun applyPlaybackCoreFor(videoBean: VideoData) {
-        applyPlaybackCoreForTo(mVideoView, videoBean)
+    private fun applyPlaybackCoreFor(core: DyPlayerCore) {
+        applyPlaybackCoreForTo(mVideoView, core)
     }
 
-    private fun applyPlaybackCoreForTo(videoView: CustomVideoView, videoBean: VideoData) {
-        if (isSmbVideo(videoBean)) {
-            applyShortVideoRenderFactoryTo(videoView)
-            DyPlayerCoreRegistry.applyCore(videoView, DyPlayerCore.EXO, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution, false)
-            if (!spUtil.sortRender) {
-                videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
+    private fun applyPlaybackCoreForTo(videoView: CustomVideoView, core: DyPlayerCore) {
+        val currentCore = DyPlayerCoreRegistry.resolveCore(core)
+        if (currentCore == DyPlayerCore.MPV) {
+            if (!spUtil.labMpvSpecialRender) {
+                videoView.setRenderViewFactory(TextureRenderViewFactory.create())
             }
+            DyPlayerCoreRegistry.applyCore(videoView, currentCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution, false)
+            videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
             return
         }
-        applyConfiguredPlaybackCoreTo(videoView)
+        if (spUtil.sortRender) {
+            applyShortVideoRenderFactoryTo(videoView)
+        }
+        DyPlayerCoreRegistry.applyCore(videoView, currentCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution, false)
+        if (!spUtil.sortRender && !spUtil.labMpvSuperResolution) {
+            videoView.setRenderViewFactory(TextureRenderViewFactory.create())
+            videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
+        }
     }
 
     private fun applyConfiguredPlaybackCore() {
@@ -909,16 +940,34 @@ class ShortVideoActivity : BaseActivity() {
         }
     }
 
-    private fun isSmbVideo(videoBean: VideoData): Boolean {
-        return videoBean.type == StorageType.SMB || videoBean.videoUrl.startsWith("smb://", ignoreCase = true)
+    private fun backendKey(source: ResolvedPlaybackSource): String {
+        return listOf(
+            source.core.name,
+            spUtil.labMpvSpecialRender,
+            spUtil.labMpvSuperResolution,
+            spUtil.sortRender
+        ).joinToString("|")
+    }
+
+    private fun activateBridgeStream(source: ResolvedPlaybackSource) {
+        val previous = mActiveBridgeStreamId
+        mActiveBridgeStreamId = source.bridgeStreamId
+        if (previous != null && previous != source.bridgeStreamId) {
+            SmbHttpBridge.release(previous)
+        }
+    }
+
+    private fun releaseMainBridgeStream() {
+        val streamId = mActiveBridgeStreamId
+        mActiveBridgeStreamId = null
+        streamId?.let(SmbHttpBridge::release)
     }
 
     /**
      * 播放带凭据的远程视频（WebDAV/SMB 共用）。
-     * 决策8：headers 不落库——调用方列表准备时已填 token 则立即起播；
-     * 缺 token（如播放列表/历史等 DB 加载路径）先从 source_data 现算回填再起播。
+     * headers 不落库，起播前从 source_data 现算凭据回填。
      */
-    private suspend fun resolvePlaySource(videoBean: VideoData): Pair<String, Map<String, String>?> {
+    private suspend fun resolvePlaySource(videoBean: VideoData): ResolvedPlaybackSource {
         if (videoBean.type == StorageType.WEBDAV || videoBean.type == StorageType.SMB) {
             if (videoBean.getToken().isNullOrBlank()) {
                 VideoDataBinder.bindTokens(videoBean, mediaData)
@@ -932,7 +981,11 @@ class ShortVideoActivity : BaseActivity() {
         } else {
             videoBean.videoUrl
         }
-        return url to videoBean.headers
+        return PlaybackSourceResolver.resolve(
+            videoBean = videoBean,
+            playUrl = url,
+            configuredCore = spUtil.shortDyPlayerCore
+        )
     }
 
     private fun stableMediaId(videoBean: VideoData): String {
@@ -944,16 +997,6 @@ class ShortVideoActivity : BaseActivity() {
         return mVideoList.getOrNull(mCurPos)?.let { stableMediaId(it) }
     }
 
-    private fun backendKey(videoBean: VideoData): String {
-        if (isSmbVideo(videoBean)) return "exo-smb"
-        return listOf(
-            DyPlayerCoreRegistry.resolveCore(spUtil.shortDyPlayerCore).name,
-            spUtil.labMpvSpecialRender,
-            spUtil.labMpvSuperResolution,
-            spUtil.sortRender
-        ).joinToString("|")
-    }
-
     private var activeBackendKey: String? = null
 
     // ---- 双 VideoView 预加载方法 ----
@@ -962,6 +1005,9 @@ class ShortVideoActivity : BaseActivity() {
         mNextPreloadJob?.cancel()
         mNextPreloadJob = null
         mNextPreloadTargetPos = -1
+        mNextPreloadStreamId?.let(SmbHttpBridge::release)
+        mNextPreloadStreamId = null
+        mNextPreloadBackendKey = null
         pendingPreloadNext?.let { mBinding.viewpage2.removeCallbacks(it) }
         pendingPreloadNext = null
         mNextVideoView?.let { view ->
@@ -1051,8 +1097,6 @@ class ShortVideoActivity : BaseActivity() {
         nextView.setEnableAudioFade(false)
         nextView.setLooping(PlayerInitializer.Player.shortAutoNext.not())
 
-        applyPlaybackCoreForTo(nextView, videoBean)
-
         nextView.addOnStateChangeListener(object : OnStateChangeListener {
             override fun onPlayerStateChanged(playerState: Int) {}
 
@@ -1091,24 +1135,30 @@ class ShortVideoActivity : BaseActivity() {
         }
 
         mNextPreloadJob = lifecycleScope.launch {
+            var resolvedSource: ResolvedPlaybackSource? = null
             val source = try {
                 withContext(Dispatchers.IO) {
-                    val resolved = resolvePlaySource(videoBean)
-                    // A: 记录规格，用于诊断、失败规格传播、快滑阶段跳过依据
-                    PreloadCapabilityGuard.inspect(resolved.first)
-                    resolved
+                    resolvePlaySource(videoBean).also { resolved ->
+                        resolvedSource = resolved
+                        PreloadCapabilityGuard.inspect(targetUrl)
+                    }
                 }
             } catch (e: CancellationException) {
+                resolvedSource?.bridgeStreamId?.let(SmbHttpBridge::release)
                 throw e
             } catch (e: Exception) {
-                logAndCache(TAG, "E", "preload resolve failed: ${e.message}")
+                logAndCache(TAG, "E", "preload resolve failed: ${e.javaClass.simpleName}")
                 mNextPreloadTargetPos = -1
                 return@launch
             }
-            withContext(Dispatchers.Main) {
-                if (mNextVideoView !== nextView) return@withContext
-                // inspect 之后可能命中「同规格近期失败」，此时不再初始化解码器
-                if (PreloadCapabilityGuard.isKnownUnsupported(source.first)) {
+            try {
+                withContext(Dispatchers.Main) {
+                if (mNextVideoView !== nextView) {
+                    source.bridgeStreamId?.let(SmbHttpBridge::release)
+                    return@withContext
+                }
+                if (PreloadCapabilityGuard.isKnownUnsupported(targetUrl)) {
+                    source.bridgeStreamId?.let(SmbHttpBridge::release)
                     logAndCache(TAG, "D", "preload skip: failed spec pos=$nextPos")
                     mBinding.viewpage2.post {
                         if (mNextVideoView === nextView) cancelPreload()
@@ -1119,8 +1169,27 @@ class ShortVideoActivity : BaseActivity() {
                     (VideoViewManager.getConfig().mProgressManager as? ProgressManagerImpl)
                         ?.clearSavedProgressByUrl(videoBean.videoUrl)
                 }
-                nextView.setUrl(source.first, source.second?.toMutableMap())
-                nextView.start()
+                mNextPreloadStreamId = source.bridgeStreamId
+                mNextPreloadBackendKey = backendKey(source)
+                applyPlaybackCoreForTo(nextView, source.core)
+                try {
+                    nextView.setUrl(source.url, source.headers.toMutableMap())
+                    nextView.setProgressUrl(videoBean.videoUrl)
+                    nextView.start()
+                } catch (e: Exception) {
+                    source.bridgeStreamId?.let(SmbHttpBridge::release)
+                    mNextPreloadStreamId = null
+                    mNextPreloadBackendKey = null
+                    mNextPreloadTargetPos = -1
+                    logAndCache(TAG, "E", "preload start failed: ${e.javaClass.simpleName}")
+                    mBinding.viewpage2.post {
+                        if (mNextVideoView === nextView) cancelPreload()
+                    }
+                }
+                }
+            } catch (e: CancellationException) {
+                source.bridgeStreamId?.let(SmbHttpBridge::release)
+                throw e
             }
         }
     }
@@ -1150,6 +1219,12 @@ class ShortVideoActivity : BaseActivity() {
         subtitleControlView.clearText()
         subtitleControlView.clearSubtitleLayoutBounds()
 
+        val preloadedBridgeStreamId = mNextPreloadStreamId
+        val preloadedBackendKey = mNextPreloadBackendKey
+        val previousBridgeStreamId = mActiveBridgeStreamId
+        mActiveBridgeStreamId = preloadedBridgeStreamId
+        mNextPreloadStreamId = null
+        mNextPreloadBackendKey = null
         mNextVideoView = null
         mNextPreloadedPos = -1
         mNextPreloadTargetPos = -1
@@ -1172,6 +1247,7 @@ class ShortVideoActivity : BaseActivity() {
         // 随后 nextView.setVideoController 重新 setMediaPlayer 绑定 ControlWrapper。
         oldView.setVideoController(null)
         nextView.setVideoController(mController)
+        installRetryRequestListener(nextView)
         nextView.addOnStateChangeListener(createMainStateListener(nextView))
 
         val holder = findViewHolderByPosition(position)
@@ -1199,7 +1275,7 @@ class ShortVideoActivity : BaseActivity() {
 
         mCurPos = position
         pagerSelectedItem = position
-        activeBackendKey = backendKey(mVideoList[position])
+        activeBackendKey = preloadedBackendKey
 
         cancelImmersive()
         if (ShortVideoControlView.isGlobalImmersive()) {
@@ -1217,10 +1293,11 @@ class ShortVideoActivity : BaseActivity() {
         logAndCache(TAG, "D", "swapToPreloaded: pos=$position")
 
         mBinding.viewpage2.postDelayed({
-            if (mVideoView === nextView) {
-                oldView.release()
-                removeViewFormParent(oldView)
+            oldView.release()
+            if (previousBridgeStreamId != null && previousBridgeStreamId != preloadedBridgeStreamId) {
+                SmbHttpBridge.release(previousBridgeStreamId)
             }
+            removeViewFormParent(oldView)
         }, mNextPreloadReleaseDelayMs)
     }
 
@@ -1281,14 +1358,6 @@ class ShortVideoActivity : BaseActivity() {
         subtitleControlView.clearText()
         subtitleControlView.clearSubtitleLayoutBounds()
 
-        val nextBackend = backendKey(videoBean)
-        if (activeBackendKey != null && activeBackendKey != nextBackend) {
-            // 后端/画质配置改变时不能复用不同内核的 player。
-            mVideoView.release()
-        }
-        activeBackendKey = nextBackend
-        applyPlaybackCoreFor(videoBean)
-
         if (previousUrl != null && previousDuration > 0 &&
             previousPos >= previousDuration - COMPLETION_THRESHOLD
         ) {
@@ -1346,21 +1415,46 @@ class ShortVideoActivity : BaseActivity() {
     private fun playlistPlayJob(videoBean: VideoData, request: PlayRequest) {
         val mediaId = request.mediaId
         playJob = lifecycleScope.launch {
+            var resolvedSource: ResolvedPlaybackSource? = null
             val source = try {
-                withContext(Dispatchers.IO) { resolvePlaySource(videoBean) }
+                withContext(Dispatchers.IO) {
+                    resolvePlaySource(videoBean).also { resolvedSource = it }
+                }
             } catch (e: CancellationException) {
+                resolvedSource?.bridgeStreamId?.let(SmbHttpBridge::release)
                 throw e
             } catch (e: Exception) {
-                logAndCache(TAG, "E", "解析播放地址失败: ${e.message}")
+                logAndCache(TAG, "E", "解析播放地址失败: ${e.javaClass.simpleName}")
                 return@launch
             }
-            withContext(Dispatchers.Main) {
-                if (!playRequests.isCurrent(request) || isFinishing || isDestroyed) return@withContext
-                if (currentMediaId() != mediaId) return@withContext
-                logAndCache(TAG, "D", "提交播放: ${request.mediaId}, url=${source.first}, type=${videoBean.type}")
-                mVideoView.setUrl(source.first, source.second?.toMutableMap())
-                // 单一提交点：MPV 同后端复用实例，其他后端仍走 release+start。
-                mVideoView.startOrReplace()
+            try {
+                withContext(Dispatchers.Main) {
+                if (!playRequests.isCurrent(request) || isFinishing || isDestroyed) {
+                    source.bridgeStreamId?.let(SmbHttpBridge::release)
+                    return@withContext
+                }
+                if (currentMediaId() != mediaId) {
+                    source.bridgeStreamId?.let(SmbHttpBridge::release)
+                    return@withContext
+                }
+                activateBridgeStream(source)
+                val nextBackend = backendKey(source)
+                if (activeBackendKey != null && activeBackendKey != nextBackend) {
+                    mVideoView.release()
+                }
+                activeBackendKey = nextBackend
+                applyPlaybackCoreFor(source.core)
+                logAndCache(TAG, "D", "提交播放: ${request.mediaId}, bridge=${source.bridgeStreamId != null}, type=${videoBean.type}")
+                try {
+                    mVideoView.setUrl(source.url, source.headers.toMutableMap())
+                    mVideoView.setProgressUrl(videoBean.videoUrl)
+                    // 单一提交点：MPV 同后端复用实例，其他内核仍走 release+start。
+                    mVideoView.startOrReplace()
+                } catch (e: Exception) {
+                    releaseMainBridgeStream()
+                    logAndCache(TAG, "E", "提交播放失败: ${e.javaClass.simpleName}")
+                    return@withContext
+                }
 
                 // exo 内核 startOrReplace 走 release+start，release 触发 STATE_IDLE，
                 // BaseVideoController.onPlayStateChanged(STATE_IDLE) 会调 removeAllDissociateComponents()
@@ -1370,6 +1464,10 @@ class ShortVideoActivity : BaseActivity() {
                 activeShortVideoControlView?.let { cv ->
                     mController.addShortVideoControlView(cv)
                 }
+                }
+            } catch (e: CancellationException) {
+                source.bridgeStreamId?.let(SmbHttpBridge::release)
+                throw e
             }
         }
     }
@@ -1392,28 +1490,33 @@ class ShortVideoActivity : BaseActivity() {
         val request = playRequests.current ?: return
         val videoData = mVideoList[mCurPos]
         lifecycleScope.launch(Dispatchers.IO) {
-            val subtitleFile = PlayHelper.resolveSubtitleFile(this@ShortVideoActivity, videoData)
+            val subtitleUri = PlayHelper.resolveSubtitleUri(this@ShortVideoActivity, videoData)
             withContext(Dispatchers.Main) {
                 if (!playRequests.isCurrent(request) || request.mediaId != stableMediaId(videoData)) {
                     return@withContext
                 }
-                if (subtitleFile != null && subtitleFile.exists() && subtitleFile.isFile) {
-                    logAndCache(TAG, "D", "字幕加载: ${subtitleFile.path}")
-                    addExternalSubtitle(subtitleFile)
+                if (subtitleUri != null) {
+                    logAndCache(TAG, "D", "字幕加载: ${subtitleUri.lastPathSegment}")
+                    addExternalSubtitle(subtitleUri, subtitleUri.lastPathSegment, videoData.headers)
                     updateSubtitleDocking()
                 }
             }
         }
     }
 
-    private fun addExternalSubtitle(file: File): Boolean {
+    private fun addExternalSubtitle(
+        uri: Uri,
+        title: String?,
+        headers: Map<String, String>,
+    ) {
         // 外挂字幕接入走共享 helper，长短视频页保持一致的选轨与 cue 绑定行为。
-        return ExternalSubtitleLoader.addSubtitle(
+        ExternalSubtitleLoader.addSubtitleAsync(
             externalTrackController = getExternalTrackController(),
             subtitleCueProvider = getSubtitleCueProvider(),
             subtitleControlView = subtitleControlView,
-            uri = file.toUri(),
-            title = file.name
+            uri = uri,
+            title = title,
+            headers = headers,
         )
     }
 
@@ -1544,6 +1647,7 @@ class ShortVideoActivity : BaseActivity() {
         }
         activeShortVideoControlView = null
         mVideoView.release()
+        releaseMainBridgeStream()
         AppUtil.removeViewFormParent(mVideoView)
 
         if (mVideoList.isEmpty()) {
@@ -1792,6 +1896,7 @@ class ShortVideoActivity : BaseActivity() {
         activeShortVideoControlView?.setOnVideoTransformChangedListener(null)
         if (::mVideoView.isInitialized) {
             mVideoView.release()
+            releaseMainBridgeStream()
         }
         clearSurfaceTrace()
         playbackLogCache.clear()
@@ -1801,6 +1906,7 @@ class ShortVideoActivity : BaseActivity() {
         cancelPreload()
         if (::mVideoView.isInitialized) {
             mVideoView.release()
+            releaseMainBridgeStream()
         }
         finishAffinity()
     }

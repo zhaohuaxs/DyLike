@@ -2,6 +2,7 @@ package me.lingci.dy.player.ui.long_video
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.Serializable
+import jcifs.smb.SmbFile
 import master.flame.danmaku.danmaku.util.IOUtils
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.MediaLibType
@@ -24,6 +26,7 @@ import me.lingci.dy.player.util.SpUtil
 import me.lingci.lib.base.okhttp.OkUtil
 import me.lingci.lib.base.okhttp.httpGet
 import me.lingci.lib.base.storage.entity.StorageType
+import me.lingci.lib.base.storage.smb.SmbAuthContexts
 import me.lingci.lib.base.util.AppFile
 import me.lingci.lib.base.util.FileOperator
 import me.lingci.lib.base.util.ImageConverter
@@ -259,15 +262,26 @@ object PlayHelper {
     }
 
     /**
-     * 获取字幕文件
+     * 获取字幕 URI；SMB 字幕保留远程 URI，由播放内核决定是否走桥。
      */
-    suspend fun resolveSubtitleFile(context: Context, videoData: VideoData): File? {
+    suspend fun resolveSubtitleUri(context: Context, videoData: VideoData): Uri? {
         if (videoData.videoUrl.startsWith("/")) {
             val srtFile = File(videoData.srtLink).takeIf { it.exists() && it.isFile }
-            if (srtFile != null) return srtFile
+            if (srtFile != null) return srtFile.toUri()
             val assFile = File(videoData.assLink).takeIf { it.exists() && it.isFile }
-            if (assFile != null) return assFile
+            if (assFile != null) return assFile.toUri()
             return null
+        }
+        if (videoData.type == StorageType.SMB || videoData.videoUrl.startsWith("smb://", ignoreCase = true)) {
+            val smbContext = SmbAuthContexts.fromHeaders(videoData.headers)
+            return listOf(videoData.srtLink, videoData.assLink)
+                .firstOrNull { url ->
+                    runCatching {
+                        val file = SmbFile(url, smbContext)
+                        file.exists() && file.isFile
+                    }.getOrDefault(false)
+                }
+                ?.toUri()
         }
         if (videoData.type != StorageType.WEBDAV) {
             return null
@@ -288,7 +302,7 @@ object PlayHelper {
                 "${videoData.md5()}.ass"
             )
         }
-        return cacheRemoteFile
+        return cacheRemoteFile?.toUri()
     }
 
     private suspend fun resolveDavDmFile(context: Context, videoData: VideoData): File? {

@@ -22,7 +22,8 @@ object ExternalSubtitleLoader {
         subtitleControlView: SubtitleControlView,
         uri: Uri,
         mimeType: String? = null,
-        title: String? = null
+        title: String? = null,
+        headers: Map<String, String> = emptyMap(),
     ): Boolean {
         val success = externalTrackController?.addExternalTrack(
             ExternalTrackRequest(
@@ -30,13 +31,45 @@ object ExternalSubtitleLoader {
                 uri = uri,
                 mimeType = mimeType,
                 title = title,
-                selectAfterAdd = true
+                selectAfterAdd = true,
+                headers = headers,
             )
         ) == true
         if (success) {
             attachCueListener(subtitleCueProvider, subtitleControlView)
         }
         return success
+    }
+
+    fun addSubtitleAsync(
+        externalTrackController: ExternalTrackController?,
+        subtitleCueProvider: SubtitleCueProvider?,
+        subtitleControlView: SubtitleControlView,
+        uri: Uri,
+        mimeType: String? = null,
+        title: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val controller = externalTrackController ?: run {
+            onResult(false)
+            return
+        }
+        controller.addExternalTrackAsync(
+            ExternalTrackRequest(
+                type = MediaTrackType.SUBTITLE,
+                uri = uri,
+                mimeType = mimeType,
+                title = title,
+                selectAfterAdd = true,
+                headers = headers,
+            )
+        ) { success ->
+            if (success) {
+                attachCueListener(subtitleCueProvider, subtitleControlView)
+            }
+            onResult(success)
+        }
     }
 
     /** Routes decoded subtitle cues into the shared subtitle overlay. */

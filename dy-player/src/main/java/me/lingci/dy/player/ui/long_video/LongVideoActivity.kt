@@ -21,6 +21,7 @@ import androidx.activity.viewModels
 import androidx.core.net.toUri
 import androidx.core.os.bundleOf
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,13 +30,15 @@ import kotlinx.coroutines.withContext
 import me.lingci.dy.player.PlayerApp
 import me.lingci.dy.player.R
 import me.lingci.dy.player.databinding.ActivityLongVideoBinding
+import me.lingci.dy.player.cache.ProgressManagerImpl
 import me.lingci.dy.player.core.DyPlayerCore
 import me.lingci.dy.player.core.DyPlayerCoreRegistry
 import me.lingci.dy.player.core.PlayRequest
 import me.lingci.dy.player.core.PlayRequestGate
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.VideoData
-import me.lingci.dy.player.service.PlaybackAction
+import me.lingci.dy.player.playback.PlaybackSourceResolver
+import me.lingci.dy.player.playback.PlaybackSourceResolver.ResolvedPlaybackSource
 import me.lingci.dy.player.service.PlaybackBinder
 import me.lingci.dy.player.service.PlaybackMetadata
 import me.lingci.dy.player.service.PlaybackService
@@ -64,6 +67,7 @@ import me.lingci.lib.player.listener.OnFontChangeListener
 import me.lingci.lib.player.listener.OnLongVideoListener
 import me.lingci.lib.player.listener.OnPlayNextListener
 import me.lingci.lib.player.mpv.MpvMediaPlayer
+import me.lingci.lib.player.mpv.smb.SmbHttpBridge
 import me.lingci.lib.player.render.SurfaceRenderViewFactory
 import me.lingci.lib.player.widget.component.DanmakuControlView
 import me.lingci.lib.player.widget.component.DmConfControlView
@@ -90,6 +94,7 @@ import me.lingci.lib.player.track.MediaTrackProvider
 import me.lingci.lib.player.track.MediaTrackSnapshot
 import xyz.doikki.videoplayer.player.BaseVideoView.OnStateChangeListener
 import xyz.doikki.videoplayer.player.VideoView
+import xyz.doikki.videoplayer.player.VideoViewManager
 import xyz.doikki.videoplayer.render.TextureRenderViewFactory
 import xyz.doikki.videoplayer.util.PlayerUtils
 import java.io.File
@@ -325,6 +330,7 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
     private var isForeground = false
     /** 当前生效的后端指纹，用于判断 player 能否复用 (F4-4)。 */
     private var activeBackendKey: String? = null
+    private var activeBridgeStreamId: String? = null
     /** Service 侧会话已被关闭(通知栏关闭)，回到前台需要显式重建。 */
     private var needsRestartOnForeground = false
     /** 重建后待检测后台会话：Activity 被系统回收时 Service 可能仍持有 player，需主动 bindService 检测并 reclaim。 */
@@ -613,6 +619,19 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
 
     private fun initVideoView() {
         videoView = binding.videoView
+        videoView.setRetryRequestListener { resetPosition ->
+            if (activeBridgeStreamId == null) {
+                false
+            } else {
+                if (resetPosition && mCurPos in 0 until itemViewModel.getItemSize()) {
+                    val videoBean = itemViewModel.getItem(mCurPos)
+                    (VideoViewManager.getConfig().mProgressManager as? ProgressManagerImpl)
+                        ?.clearSavedProgressByUrl(videoBean.videoUrl)
+                }
+                startPlay(mCurPos, force = true)
+                true
+            }
+        }
         // Apply the generic render preference first. MPV is allowed to override it below because
         // MPV playback requires its own Surface-backed render view.
         applyConfiguredRenderFactory()
@@ -714,11 +733,18 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         updateTrackEntryByCapabilities()
     }
 
-    private fun applyPlaybackCoreFor(videoBean: VideoData, playUrl: String) {
+    private fun applyPlaybackCoreFor(videoBean: VideoData, playUrl: String, core: DyPlayerCore) {
         applyConfiguredRenderFactory()
         longVideoControlView.setNetworkPlayback(videoBean.isNetworkPlayback(playUrl))
-        val core = if (isSmbVideo(videoBean, playUrl)) DyPlayerCore.EXO else spUtil.dyPlayerCore
         DyPlayerCoreRegistry.applyCore(videoView, core, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution, false)
+    }
+
+    private fun activateBridgeStream(source: ResolvedPlaybackSource) {
+        val previous = activeBridgeStreamId
+        activeBridgeStreamId = source.bridgeStreamId
+        if (previous != null && previous != source.bridgeStreamId) {
+            SmbHttpBridge.release(previous)
+        }
     }
 
     private fun applyConfiguredRenderFactory() {
@@ -729,8 +755,12 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         }
     }
 
-    private fun isSmbVideo(videoBean: VideoData, playUrl: String): Boolean {
-        return videoBean.type == StorageType.SMB || playUrl.startsWith("smb://", ignoreCase = true)
+    private fun resolvePlaybackSource(videoBean: VideoData, playUrl: String): ResolvedPlaybackSource {
+        return PlaybackSourceResolver.resolve(
+            videoBean = videoBean,
+            playUrl = playUrl,
+            configuredCore = spUtil.dyPlayerCore
+        )
     }
 
     private fun initVideoListener() {
@@ -961,12 +991,19 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
             // 决策8：headers 不落库，播放前从 source_data 现算凭据回填（DB 加载的视频无凭据）
             VideoDataBinder.bindTokens(videoBean, itemViewModel.getMediaData())
             val playUrl = videoBean.playUrl()
-            withContext(Dispatchers.Main) {
-                if (!playRequests.isCurrent(request)) {
-                    Log.d(this@LongVideoActivity, "startPlay abandoned stale request", request.requestId)
-                    return@withContext
+            val source = resolvePlaybackSource(videoBean, playUrl)
+            try {
+                withContext(Dispatchers.Main) {
+                    if (!playRequests.isCurrent(request)) {
+                        source.bridgeStreamId?.let(SmbHttpBridge::release)
+                        Log.d(this@LongVideoActivity, "startPlay abandoned stale request", request.requestId)
+                        return@withContext
+                    }
+                    commitPlayback(request, position, videoBean, playUrl, source, force)
                 }
-                commitPlayback(request, position, videoBean, playUrl, force)
+            } catch (e: CancellationException) {
+                source.bridgeStreamId?.let(SmbHttpBridge::release)
+                throw e
             }
         }
     }
@@ -976,10 +1013,9 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         "${videoData.type}:${videoData.name}:${videoData.videoUrl}"
 
     /** 后端 + 渲染配置指纹，用于判断现有 player 能否复用 (F4-4)。 */
-    private fun backendKeyFor(videoBean: VideoData, playUrl: String): String {
-        val core = if (isSmbVideo(videoBean, playUrl)) DyPlayerCore.EXO else spUtil.dyPlayerCore
+    private fun backendKeyFor(source: ResolvedPlaybackSource): String {
         return listOf(
-            core.name,
+            source.core.name,
             spUtil.surfaceRender,
             spUtil.labMpvSpecialRender,
             spUtil.labMpvSuperResolution
@@ -992,6 +1028,7 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         position: Int,
         videoBean: VideoData,
         playUrl: String,
+        source: ResolvedPlaybackSource,
         force: Boolean
     ) {
         if (!playRequests.isCurrent(request)) return
@@ -1001,19 +1038,21 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         videoScaleControlView.resetValue()
         PlayerInitializer.resetSpeed()
 
-        val backendKey = backendKeyFor(videoBean, playUrl)
+        activateBridgeStream(source)
+        val backendKey = backendKeyFor(source)
         // 只有后端/渲染配置一致且未要求强制重建时，才复用现有 player。
         val reusePlayer = !force && videoView.hasPlayer() && backendKey == activeBackendKey
         if (!reusePlayer) {
             videoView.release()
-            applyPlaybackCoreFor(videoBean, playUrl)
+            applyPlaybackCoreFor(videoBean, playUrl, source.core)
             activeBackendKey = backendKey
         }
         longVideoControlView.setTitle(videoBean.name)
         videoView.setUrl(
-            playUrl,
-            if (videoBean.is302(playUrl).not()) videoBean.headers else mutableMapOf()
+            source.url,
+            if (videoBean.is302(source.url).not()) source.headers.toMutableMap() else mutableMapOf()
         )
+        videoView.setProgressUrl(videoBean.videoUrl)
         // 先更新位置再起播：onPlayStart 依赖 mCurPos 定位同一集。
         mCurPos = position
         if (reusePlayer) {
@@ -1053,25 +1092,34 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
             // 决策8：重试路径同样先现算凭据回填 headers，再解析播放地址
             VideoDataBinder.bindTokens(videoBean, itemViewModel.getMediaData())
             val playUrl = videoBean.playUrl()
-            withContext(Dispatchers.Main) {
-                if (!playRequests.isCurrent(request)
-                    || position != mCurPos
-                    || itemViewModel.getItemSize() <= position
-                ) {
-                    return@withContext
+            val source = resolvePlaybackSource(videoBean, playUrl)
+            try {
+                withContext(Dispatchers.Main) {
+                    if (!playRequests.isCurrent(request)
+                        || position != mCurPos
+                        || itemViewModel.getItemSize() <= position
+                    ) {
+                        source.bridgeStreamId?.let(SmbHttpBridge::release)
+                        return@withContext
+                    }
+                    activateBridgeStream(source)
+                    videoView.release()
+                    applyPlaybackCoreFor(videoBean, playUrl, source.core)
+                    activeBackendKey = backendKeyFor(source)
+                    videoView.setUrl(
+                        source.url,
+                        if (videoBean.is302(source.url).not()) source.headers.toMutableMap() else mutableMapOf()
+                    )
+                    videoView.setProgressUrl(videoBean.videoUrl)
+                    if (retryPosition > 0) {
+                        videoView.skipPositionWhenPlay(retryPosition.toInt())
+                    }
+                    videoView.start()
+                    videoView.post { videoScaleControlView.applyCache() }
                 }
-                videoView.release()
-                applyPlaybackCoreFor(videoBean, playUrl)
-                activeBackendKey = backendKeyFor(videoBean, playUrl)
-                videoView.setUrl(
-                    playUrl,
-                    if (videoBean.is302(playUrl).not()) videoBean.headers else mutableMapOf()
-                )
-                if (retryPosition > 0) {
-                    videoView.skipPositionWhenPlay(retryPosition.toInt())
-                }
-                videoView.start()
-                videoView.post { videoScaleControlView.applyCache() }
+            } catch (e: CancellationException) {
+                source.bridgeStreamId?.let(SmbHttpBridge::release)
+                throw e
             }
         }
     }
@@ -1206,7 +1254,7 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         clearSubtitleCueListener()
         subtitleControlView.clearText()
         lifecycleScope.launch(Dispatchers.IO) {
-            val subtitleFile = PlayHelper.resolveSubtitleFile(this@LongVideoActivity, videoData)
+            val subtitleUri = PlayHelper.resolveSubtitleUri(this@LongVideoActivity, videoData)
             withContext(Dispatchers.Main) {
                 // 请求身份优先：仅位置校验无法区分同位置的重试与旧回调
                 if (!playRequests.isCurrent(request)) {
@@ -1218,8 +1266,13 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
                 if (itemViewModel.getItem(position).videoUrl != videoData.videoUrl) {
                     return@withContext
                 }
-                if (subtitleFile != null && subtitleFile.exists() && subtitleFile.isFile) {
-                    addExternalSubtitle(subtitleFile.toUri(), null, subtitleFile.name)
+                if (subtitleUri != null) {
+                    addExternalSubtitle(
+                        subtitleUri,
+                        null,
+                        subtitleUri.lastPathSegment,
+                        videoData.headers,
+                    )
                 }
             }
         }
@@ -1254,7 +1307,24 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
             subtitleControlView = subtitleControlView,
             uri = uri,
             mimeType = mimeType,
-            title = title
+            title = title,
+        )
+    }
+
+    private fun addExternalSubtitle(
+        uri: Uri,
+        mimeType: String?,
+        title: String?,
+        headers: Map<String, String>,
+    ) {
+        ExternalSubtitleLoader.addSubtitleAsync(
+            externalTrackController = getExternalTrackController(),
+            subtitleCueProvider = getSubtitleCueProvider(),
+            subtitleControlView = subtitleControlView,
+            uri = uri,
+            mimeType = mimeType,
+            title = title,
+            headers = headers,
         )
     }
 
@@ -1748,6 +1818,8 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         } else {
             binder?.returnPlayer(stopService = true)?.release()
             binder?.stopIfNoPlayer()
+            activeBridgeStreamId?.let(SmbHttpBridge::release)
+            activeBridgeStreamId = null
         }
         if (isBoundToPlaybackService) {
             try { unbindService(playbackServiceConnection) } catch (_: Exception) {}
