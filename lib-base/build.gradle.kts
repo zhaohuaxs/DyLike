@@ -81,4 +81,5 @@ dependencies {
     api(libs.jcifs.ng)
 
     testImplementation(libs.test.junit)
+    testImplementation(libs.test.mockk)
 }
