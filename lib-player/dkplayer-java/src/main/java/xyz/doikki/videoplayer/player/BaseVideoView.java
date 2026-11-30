@@ -70,6 +70,7 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
 
     //--------- data sources ---------//
     protected String mUrl;//当前播放视频的地址
+    protected String mProgressUrl;//进度存储键，可与随机代理传输地址分离
     protected Map<String, String> mHeaders;//当前视频地址的请求头
     protected AssetFileDescriptor mAssetFileDescriptor;//assets文件
 
@@ -291,7 +292,7 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
         mPlayerDetached = false;
         //读取播放进度
         if (mProgressManager != null) {
-            mCurrentPosition = mProgressManager.getSavedProgress(mUrl);
+            mCurrentPosition = mProgressManager.getSavedProgress(getProgressUrl());
         }
         initPlayer();
         addDisplay();
@@ -623,7 +624,7 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
         }
         long saved = xyz.doikki.videoplayer.util.ProgressUtils.computeSavedProgress(position, duration);
         L.d("saveProgress: pos=" + position + " dur=" + duration + " saved=" + saved);
-        mProgressManager.saveProgress(mUrl, saved);
+        mProgressManager.saveProgress(getProgressUrl(), saved);
     }
 
     /**
@@ -673,7 +674,7 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
             if (!TextUtils.isEmpty(mUrl) || mAssetFileDescriptor != null) {
                 if (!resetPosition) {
                     mCurrentPosition = mProgressManager != null
-                            ? mProgressManager.getSavedProgress(mUrl) : mCurrentPosition;
+                            ? mProgressManager.getSavedProgress(getProgressUrl()) : mCurrentPosition;
                 }
                 start();
             }
@@ -773,7 +774,7 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
                 L.d("onPrepared: near end, restart from beginning (pos=" + mCurrentPosition + ", dur=" + duration + ")");
                 mCurrentPosition = 0;
                 if (mProgressManager != null) {
-                    mProgressManager.saveProgress(mUrl, 0);
+                    mProgressManager.saveProgress(getProgressUrl(), 0);
                 }
             } else {
                 seekTo(mCurrentPosition);
@@ -896,7 +897,7 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
         mPlayWhenReady = false;
         if (mProgressManager != null) {
             //播放完成，清除进度
-            mProgressManager.saveProgress(mUrl, 0);
+            mProgressManager.saveProgress(getProgressUrl(), 0);
         }
         // 播放完成时确保渐出完成
         if (mAudioFadeHelper != null) {
@@ -988,7 +989,16 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
         }
         mAssetFileDescriptor = null;
         mUrl = url;
+        mProgressUrl = url;
         mHeaders = headers;
+    }
+
+    public void setProgressUrl(String progressUrl) {
+        mProgressUrl = progressUrl;
+    }
+
+    private String getProgressUrl() {
+        return mProgressUrl != null ? mProgressUrl : mUrl;
     }
 
     /**
@@ -996,6 +1006,7 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
      */
     public void setAssetFileDescriptor(AssetFileDescriptor fd) {
         mUrl = null;
+        mProgressUrl = null;
         this.mAssetFileDescriptor = fd;
     }
 

@@ -21,6 +21,16 @@ class CustomVideoView @JvmOverloads constructor(
 ) : BaseVideoView<AbstractPlayer>(context, attrs, defStyleAttr), VideoScaleListener {
 
     private var onPlayerInitializedListener: ((AbstractPlayer) -> Unit)? = null
+    private var retryRequestListener: ((Boolean) -> Boolean)? = null
+
+    fun setRetryRequestListener(listener: ((Boolean) -> Boolean)?) {
+        retryRequestListener = listener
+    }
+
+    override fun replay(resetPosition: Boolean) {
+        if (retryRequestListener?.invoke(resetPosition) == true) return
+        super.replay(resetPosition)
+    }
 
     fun changeSysBar(show: Boolean) {
         decorView?.let {
