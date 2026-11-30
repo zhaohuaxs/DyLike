@@ -21,6 +21,7 @@ object PlaybackSourceResolver {
         videoBean: VideoData,
         playUrl: String,
         configuredCore: DyPlayerCore,
+        mpvSmbBridgeEnabled: Boolean = true,
         registrar: (String, Map<String, String>?) -> SmbHttpBridge.BridgeStream? = { uri, headers ->
             SmbHttpBridge.register(uri, headers)
         }
@@ -33,6 +34,12 @@ object PlaybackSourceResolver {
         }
         if (requestedCore != DyPlayerCore.MPV) {
             Log.d("PlaybackSourceResolver", "SMB source uses Exo")
+            return ResolvedPlaybackSource(DyPlayerCore.EXO, playUrl, headers)
+        }
+        if (!mpvSmbBridgeEnabled) {
+            // 实验开关关闭时不注册桥接流，直接按 MPV 的既有能力处理会播不出来，
+            // 所以退回 Exo（SMB 走 DataSource），保证功能可用。
+            Log.d("PlaybackSourceResolver", "SMB MPV bridge disabled by lab flag; fallback to Exo")
             return ResolvedPlaybackSource(DyPlayerCore.EXO, playUrl, headers)
         }
 

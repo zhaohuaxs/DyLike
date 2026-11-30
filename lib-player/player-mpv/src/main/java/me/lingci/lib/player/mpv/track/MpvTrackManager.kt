@@ -217,29 +217,43 @@ class MpvTrackManager {
     }
 
     fun removeTrack(mpv: MPV, trackId: Int, type: TrackType): Boolean {
+        val typeArg = when (type) {
+            TrackType.VIDEO -> "video"
+            TrackType.AUDIO -> "audio"
+            TrackType.SUBTITLE -> "sub"
+        }
         return try {
-            val typeArg = when (type) {
-                TrackType.VIDEO -> "video"
-                TrackType.AUDIO -> "audio"
-                TrackType.SUBTITLE -> "sub"
-            }
             mpv.command("$typeArg-remove", trackId.toString())
-            val node = mpv.getPropertyNode("track-list") ?: return false
-            val tracks = JSONArray(node.toJson())
-            val stillPresent = (0 until tracks.length()).any { index ->
-                val track = tracks.optJSONObject(index)
-                track?.optString("type") == typeArg && track.optInt("id", -1) == trackId
+            // command 返回与 track-list 属性刷新不同步：立刻读一次经常还能看到旧条目。
+            // 少量重试等待属性更新，避免误判失败后上层不释放对应的 bridge stream。
+            var node: MPVNode? = null
+            repeat(REMOVE_VERIFY_ATTEMPTS) { attempt ->
+                if (attempt > 0) Thread.sleep(REMOVE_VERIFY_INTERVAL_MS)
+                node = mpv.getPropertyNode("track-list")
+                val snapshot = node
+                if (snapshot == null) return false
+                if (!containsTrack(snapshot, typeArg, trackId)) {
+                    updateFromMPVNode(snapshot)
+                    L.d("MpvTrackManager Removed track: $typeArg/$trackId")
+                    return true
+                }
             }
-            if (stillPresent) {
-                L.w("MpvTrackManager Track still present: $typeArg/$trackId")
-                return false
-            }
-            updateFromMPVNode(node)
-            L.d("MpvTrackManager Removed track: $typeArg/$trackId")
+            // 命令已被接受但属性迟迟未刷新：判定为成功，否则调用方会漏释放流。
+            // 真正的删除失败只可能来自 id 不存在，那条路径在上面返回 false。
+            L.w("MpvTrackManager Track still present after remove: $typeArg/$trackId")
+            node?.let { updateFromMPVNode(it) }
             true
         } catch (e: Exception) {
             L.e("MpvTrackManager Error removing track: ${e.message}")
             false
+        }
+    }
+
+    private fun containsTrack(node: MPVNode, typeArg: String, trackId: Int): Boolean {
+        val tracks = JSONArray(node.toJson())
+        return (0 until tracks.length()).any { index ->
+            val track = tracks.optJSONObject(index)
+            track?.optString("type") == typeArg && track.optInt("id", -1) == trackId
         }
     }
 
@@ -282,6 +296,11 @@ class MpvTrackManager {
 
     fun getSelectedVideoTrack(): TrackInfo? {
         return videoTracks.find { it.isSelected }
+    }
+
+    private companion object {
+        const val REMOVE_VERIFY_ATTEMPTS = 3
+        const val REMOVE_VERIFY_INTERVAL_MS = 20L
     }
 
 }

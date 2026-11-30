@@ -212,6 +212,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (updated.coverShowHidden != current.coverShowHidden) {
             sp.coverPickerShowHidden = updated.coverShowHidden
         }
+        if (updated.mpvSmbPlayback != current.mpvSmbPlayback) {
+            sp.labMpvSmbPlayback = updated.mpvSmbPlayback
+        }
         if (updated.debugMode != current.debugMode) sp.debugMode = updated.debugMode
 
         update { it.copy(lab = updated) }
@@ -317,6 +320,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         autoPlayOnLaunch = sp.autoPlayOnLaunch,
         shortAutoLoadProgress = sp.shortAutoLoadProgress,
         coverShowHidden = sp.coverPickerShowHidden,
+        mpvSmbPlayback = sp.labMpvSmbPlayback,
         debugMode = sp.debugMode
     )
 

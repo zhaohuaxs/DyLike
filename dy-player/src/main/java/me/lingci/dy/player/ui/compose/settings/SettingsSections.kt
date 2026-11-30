@@ -554,7 +554,8 @@ private fun strokeLabel(value: Float): String = String.format(Locale.US, "%.2f",
 
 fun LazyListScope.labSettings(
     state: LabSettingsState,
-    onChange: (LabSettingsState) -> Unit
+    onChange: (LabSettingsState) -> Unit,
+    onShowDisplayInfo: () -> Unit
 ) {
     item {
         ToggleRow(
@@ -585,11 +586,27 @@ fun LazyListScope.labSettings(
         ) { onChange(state.copy(coverShowHidden = it)) }
     }
     item {
+        // SMB 源在 MPV 内核下需要走本地 HTTP 桥；这里留一个回滚开关，关闭后 SMB 退回 Exo
+        ToggleRow(
+            stringResource(R.string.hint_lab_mpv_smb_playback),
+            stringResource(R.string.hint_lab_mpv_smb_playback_desc),
+            state.mpvSmbPlayback
+        ) { onChange(state.copy(mpvSmbPlayback = it)) }
+    }
+    item {
         ToggleRow(
             stringResource(R.string.hint_debug_mode),
             stringResource(R.string.hint_debug_mode_desc),
             state.debugMode
         ) { onChange(state.copy(debugMode = it)) }
+    }
+    item {
+        SettingRow(
+            title = stringResource(R.string.hint_lab_display_info),
+            summary = stringResource(R.string.hint_lab_display_info_desc),
+            value = stringResource(R.string.action_view),
+            onClick = onShowDisplayInfo
+        )
     }
 }
 

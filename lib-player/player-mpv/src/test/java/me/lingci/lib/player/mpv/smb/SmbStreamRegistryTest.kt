@@ -46,7 +46,7 @@ class SmbStreamRegistryTest {
     fun `ttl does not remove streams with active requests`() {
         var now = 0L
         val registry = SmbStreamRegistry(now = { now }, ttlMillis = 100L)
-        val stream = registry.register("smb://server/share/a.mp4", null, 10L)
+        val stream = registry.register("smb://server/share/a.mp4", null, 10L, pinned = false)
 
         registry.acquire(stream.streamId)
         now = 200L
@@ -55,6 +55,32 @@ class SmbStreamRegistryTest {
 
         registry.endRequest(stream.streamId)
         now = 300L
+        assertEquals(1, registry.purgeExpired())
+        assertNull(registry.find(stream.streamId))
+    }
+
+    @Test
+    fun `ttl keeps player owned stream that already served a request`() {
+        // 暂停 / 后台时没有 HTTP 请求，但流仍被播放器持有。
+        // TTL 回收它会让恢复播放或拖动直接拿到 404，所以只在 unpinned 或从未被请求时才清理。
+        var now = 0L
+        val registry = SmbStreamRegistry(now = { now }, ttlMillis = 100L)
+        val stream = registry.register("smb://server/share/a.mp4", null, 10L)
+        registry.acquire(stream.streamId)
+        registry.endRequest(stream.streamId)
+
+        now = 20 * 60 * 1000L
+        assertEquals(0, registry.purgeExpired())
+        assertEquals(stream.streamId, registry.find(stream.streamId)?.streamId)
+    }
+
+    @Test
+    fun `ttl reclaims registration that never served a request`() {
+        var now = 0L
+        val registry = SmbStreamRegistry(now = { now }, ttlMillis = 100L)
+        val stream = registry.register("smb://server/share/a.mp4", null, 10L)
+
+        now = 200L
         assertEquals(1, registry.purgeExpired())
         assertNull(registry.find(stream.streamId))
     }

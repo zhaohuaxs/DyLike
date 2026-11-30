@@ -121,6 +121,8 @@ data class LabSettingsState(
     val shortAutoLoadProgress: Boolean = true,
     /** 封面选取是否显示隐藏目录与隐藏图片 */
     val coverShowHidden: Boolean = false,
+    /** SMB 源是否通过本地桥接交给 MPV 播放；关闭后 SMB 退回 Exo */
+    val mpvSmbPlayback: Boolean = true,
     val debugMode: Boolean = false,
     /** 旧数据迁移入口只在未迁移时出现，由 ViewModel 异步查询 */
     val migrationPending: Boolean = false

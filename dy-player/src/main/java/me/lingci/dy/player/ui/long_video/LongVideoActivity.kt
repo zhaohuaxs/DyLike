@@ -759,7 +759,8 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         return PlaybackSourceResolver.resolve(
             videoBean = videoBean,
             playUrl = playUrl,
-            configuredCore = spUtil.dyPlayerCore
+            configuredCore = spUtil.dyPlayerCore,
+            mpvSmbBridgeEnabled = spUtil.labMpvSmbPlayback
         )
     }
 

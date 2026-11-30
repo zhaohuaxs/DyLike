@@ -73,6 +73,27 @@ class PlaybackSourceResolverTest {
         assertNull(thrown.bridgeStreamId)
     }
 
+    @Test
+    fun `SMB MPV falls back to Exo when bridge flag is off`() {
+        val video = video("smb://server/share/video.mp4", StorageType.SMB)
+        var called = false
+        val resolved = PlaybackSourceResolver.resolve(
+            videoBean = video,
+            playUrl = video.videoUrl,
+            configuredCore = DyPlayerCore.MPV,
+            mpvSmbBridgeEnabled = false
+        ) { _, _ ->
+            called = true
+            SmbHttpBridge.BridgeStream("stream-id", "http://127.0.0.1:1234/s/stream-id")
+        }
+
+        assertFalse("bridge must not be registered when the lab flag is off", called)
+        assertEquals(DyPlayerCore.EXO, resolved.core)
+        assertEquals(video.videoUrl, resolved.url)
+        assertEquals("smb:token", resolved.headers["Authorization"])
+        assertNull(resolved.bridgeStreamId)
+    }
+
     private fun video(url: String, type: StorageType) = VideoData(
         videoUrl = url,
         type = type,

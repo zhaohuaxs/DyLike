@@ -115,6 +115,11 @@ class LabSettingsFragment : BaseFragment() {
         binding.swLabCoverShowHidden.setOnClickListener {
             spUtil.coverPickerShowHidden = binding.swLabCoverShowHidden.isChecked
         }
+        // SMB + MPV 桥接（本地 HTTP Range 代理）：关闭后 SMB 源退回 Exo，用于快速回滚
+        binding.swLabMpvSmbPlayback.isChecked = spUtil.labMpvSmbPlayback
+        binding.swLabMpvSmbPlayback.setOnClickListener {
+            spUtil.labMpvSmbPlayback = binding.swLabMpvSmbPlayback.isChecked
+        }
 
         // 数据迁移入口（§5.1）：仅当 app_meta 无迁移完成标记时显示，点击进入迁移页
         initMigrationEntry()

@@ -10,6 +10,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import java.net.HttpURLConnection
+import java.net.Socket
+import java.net.URI
 import java.net.URL
 
 class SmbBridgeServerTest {
@@ -71,7 +73,13 @@ class SmbBridgeServerTest {
     }
 
     @Test
-    fun `suffix invalid and unknown stream responses are correct`() {
+    fun `unknown stream responses are correct`() {
+        val unknown = request("GET", null, "missing")
+        assertEquals(404, unknown.status)
+    }
+
+    @Test
+    fun `suffix invalid responses are correct`() {
         val suffix = request("GET", "bytes=-3")
         assertEquals(206, suffix.status)
         assertArrayEquals(byteArrayOf(7, 8, 9), suffix.body)
@@ -79,9 +87,37 @@ class SmbBridgeServerTest {
         val invalid = request("GET", "bytes=10-")
         assertEquals(416, invalid.status)
         assertEquals("bytes */10", invalid.headers["Content-Range"])
+    }
 
-        val unknown = request("GET", null, "missing")
-        assertEquals(404, unknown.status)
+    /**
+     * MPV seek / 切集会直接断开连接，此时响应体不会被读完。
+     * 必须保证 SMB 句柄被关闭、activeRequests 归零，否则每拖动一次就泄漏一个文件句柄。
+     */
+    @Test
+    fun `aborted client releases smb handle and active request`() {
+        val bigLength = 8L * 1024 * 1024
+        val bigStream = registry.register("smb://server/share/big.bin", null, bigLength)
+        val port = URI(server.baseUrl()).port
+
+        Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 3000
+            socket.getOutputStream().apply {
+                write("GET /s/${bigStream.streamId} HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes=0-\r\n\r\n".toByteArray())
+                flush()
+            }
+            // 只读一点响应头就断开：此时 8MB body 仍在传输中
+            socket.getInputStream().read(ByteArray(64))
+        }
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            val active = registry.find(bigStream.streamId)?.activeRequests ?: 0
+            if (active == 0) break
+            Thread.sleep(20)
+        }
+
+        assertEquals(0, registry.find(bigStream.streamId)?.activeRequests)
+        verify(timeout = 2_000L, atLeast = 1) { source.close() }
     }
 
     private fun request(method: String, range: String?, streamId: String = stream.streamId): TestResponse {

@@ -216,25 +216,32 @@ fun LabSettingsDetail(
     vm: SettingsViewModel = settingsViewModel()
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    var showDisplayInfo by rememberSaveable { mutableStateOf(false) }
 
     LabSettingsContent(
         state = state,
         onBack = onBack,
-        onLabChange = vm::applyLab
+        onLabChange = vm::applyLab,
+        onShowDisplayInfo = { showDisplayInfo = true }
     )
+
+    if (showDisplayInfo) {
+        DisplayInfoDialog(onDismiss = { showDisplayInfo = false })
+    }
 }
 
 @Composable
 fun LabSettingsContent(
     state: SettingsState,
     onBack: () -> Unit,
-    onLabChange: (LabSettingsState) -> Unit
+    onLabChange: (LabSettingsState) -> Unit,
+    onShowDisplayInfo: () -> Unit
 ) {
     SettingsDetailScaffold(
         title = stringResource(R.string.settings_lab_title),
         onBack = onBack
     ) {
-        labSettings(state = state.lab, onChange = onLabChange)
+        labSettings(state = state.lab, onChange = onLabChange, onShowDisplayInfo = onShowDisplayInfo)
         item { SettingsNoteLine(stringResource(R.string.settings_lab_note)) }
     }
 }
@@ -377,7 +384,8 @@ private fun LabSettingsPreview() {
         LabSettingsContent(
             state = SettingsState(),
             onBack = {},
-            onLabChange = {}
+            onLabChange = {},
+            onShowDisplayInfo = {}
         )
     }
 }

@@ -258,6 +258,15 @@ open class SpUtil(context: Context) : SpBase(context) {
     var labMpvSkipTlsVerify by SPManager.boolean(false)
 
     /**
+     * SMB + MPV 播放桥接（应用内 127.0.0.1 HTTP Range 代理）。
+     *
+     * 默认开启，不开放给普通设置页，只在实验室里作为回滚开关：
+     * 关闭后 SMB 源即使选了 MPV 内核也退回 Exo，这样某个 NAS / 机型上桥接出问题时，
+     * 用户仍可保留 MPV 播 HTTP、WebDAV，不必整体切回 Exo，也不用等发版。
+     */
+    var labMpvSmbPlayback by SPManager.boolean(true)
+
+    /**
      * MPV 视频输出（vo）：gpu / gpu-next。
      *
      * 旧版本硬编码 "gpu"，这里只是把已有的两条渲染管线暴露成偏好，默认值保持 gpu，

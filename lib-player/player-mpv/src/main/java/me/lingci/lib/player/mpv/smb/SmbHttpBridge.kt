@@ -8,16 +8,27 @@ import xyz.doikki.videoplayer.util.L
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.Semaphore
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 object SmbHttpBridge {
 
     private const val HOST = "127.0.0.1"
     private const val SOCKET_READ_TIMEOUT = 15_000
     private const val CLEANUP_INTERVAL_MS = 60_000L
+    private const val HTTP_WORKER_THREADS = 6
+    private const val REGISTRATION_SLOTS = 2
+    private const val REGISTRATION_TIMEOUT_MS = 8_000L
 
     data class BridgeStream(
         val streamId: String,
@@ -29,14 +40,28 @@ object SmbHttpBridge {
     private var server: SmbBridgeServer? = null
     private var cleanupExecutor: ScheduledExecutorService? = null
 
+    /**
+     * 注册槽位：register 会同步打开 SMB 文件并取长度（阻塞 I/O），
+     * 短视频快速滑动时可能并发注册多个目标，这里限流避免连接与句柄堆积。
+     * 拿不到槽位直接失败，由调用方回退 Exo。
+     */
+    private val registrationSlots = Semaphore(REGISTRATION_SLOTS)
+
     fun register(smbUri: String, headers: Map<String, String>?): BridgeStream {
-        val length = SmbSeekableSource.open(smbUri, headers).use { it.length() }
-        synchronized(lock) {
-            ensureServerStarted()
-            val stream = registry.register(smbUri, headers, length)
-            val activeServer = server ?: error("SMB bridge server not started")
-            L.d("SMB_BRIDGE register streamId=${stream.streamId} streams=${registry.size()} bytes=${stream.length}")
-            return BridgeStream(stream.streamId, "${activeServer.baseUrl()}/s/${stream.streamId}")
+        if (!registrationSlots.tryAcquire(REGISTRATION_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+            throw IOException("SMB bridge registration busy")
+        }
+        try {
+            val length = SmbSeekableSource.open(smbUri, headers).use { it.length() }
+            synchronized(lock) {
+                ensureServerStarted()
+                val stream = registry.register(smbUri, headers, length)
+                val activeServer = server ?: error("SMB bridge server not started")
+                L.d("SMB_BRIDGE register streamId=${stream.streamId} streams=${registry.size()} bytes=${stream.length}")
+                return BridgeStream(stream.streamId, "${activeServer.baseUrl()}/s/${stream.streamId}")
+            }
+        } finally {
+            registrationSlots.release()
         }
     }
 
@@ -88,6 +113,9 @@ object SmbHttpBridge {
     private fun ensureServerStarted() {
         if (server != null) return
         val started = SmbBridgeServer(registry)
+        // NanoHTTPD 默认每个连接新起一个线程；MPV seek/断连会留下阻塞在 SMB 读上的线程，
+        // 用有界池收口，线程耗尽时请求排队而不是无限膨胀。
+        started.setAsyncRunner(BoundedAsyncRunner(HTTP_WORKER_THREADS, "smb-bridge-http"))
         started.start(SOCKET_READ_TIMEOUT, false)
         server = started
         if (cleanupExecutor == null) {
@@ -267,6 +295,53 @@ internal class SmbBridgeServer(
 }
 
 private const val SmbHttpBridgeHost = "127.0.0.1"
+
+/**
+ * NanoHTTPD 默认的连接执行器（每个连接一个线程）。SMB 读会长期阻塞在阻塞式 I/O 上，
+ * MPV 频繁 seek / 提前断连时会累积线程，这里改成固定大小的池 + 无界队列排队。
+ */
+internal class BoundedAsyncRunner(
+    maxThreads: Int,
+    private val threadNamePrefix: String
+) : NanoHTTPD.AsyncRunner {
+
+    private val running = ConcurrentHashMap.newKeySet<NanoHTTPD.ClientHandler>()
+    private val sequence = AtomicInteger()
+    private val executor = ThreadPoolExecutor(
+        maxThreads,
+        maxThreads,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+        ThreadFactory { runnable ->
+            Thread(runnable, "$threadNamePrefix-${sequence.incrementAndGet()}").apply { isDaemon = true }
+        }
+    )
+
+    init {
+        executor.allowCoreThreadTimeOut(true)
+    }
+
+    override fun closeAll() {
+        running.toList().forEach { handler -> runCatching { handler.close() } }
+        running.clear()
+        executor.shutdownNow()
+    }
+
+    override fun closed(clientHandler: NanoHTTPD.ClientHandler) {
+        running.remove(clientHandler)
+    }
+
+    override fun exec(code: NanoHTTPD.ClientHandler) {
+        running.add(code)
+        try {
+            executor.execute(code)
+        } catch (_: RejectedExecutionException) {
+            running.remove(code)
+            runCatching { code.close() }
+        }
+    }
+}
 
 private object GatewayTimeout : NanoHTTPD.Response.IStatus {
     override fun getDescription(): String = "504 Gateway Timeout"

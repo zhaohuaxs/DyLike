@@ -984,7 +984,8 @@ class ShortVideoActivity : BaseActivity() {
         return PlaybackSourceResolver.resolve(
             videoBean = videoBean,
             playUrl = url,
-            configuredCore = spUtil.shortDyPlayerCore
+            configuredCore = spUtil.shortDyPlayerCore,
+            mpvSmbBridgeEnabled = spUtil.labMpvSmbPlayback
         )
     }
 
@@ -1005,9 +1006,6 @@ class ShortVideoActivity : BaseActivity() {
         mNextPreloadJob?.cancel()
         mNextPreloadJob = null
         mNextPreloadTargetPos = -1
-        mNextPreloadStreamId?.let(SmbHttpBridge::release)
-        mNextPreloadStreamId = null
-        mNextPreloadBackendKey = null
         pendingPreloadNext?.let { mBinding.viewpage2.removeCallbacks(it) }
         pendingPreloadNext = null
         mNextVideoView?.let { view ->
@@ -1018,6 +1016,11 @@ class ShortVideoActivity : BaseActivity() {
         }
         mNextVideoView = null
         mNextPreloadedPos = -1
+        // 桥接流放在 view.release() 之后回收：反过来的话，MPV 在销毁过程中仍可能
+        // 请求一个已经注销的 URL，直接拿到 404 并污染错误回调。
+        mNextPreloadStreamId?.let(SmbHttpBridge::release)
+        mNextPreloadStreamId = null
+        mNextPreloadBackendKey = null
     }
 
     /**
@@ -1073,6 +1076,13 @@ class ShortVideoActivity : BaseActivity() {
         if (targetPos !in mVideoList.indices || targetPos == mCurPos) return
         if (mNextPreloadedPos == targetPos || mNextPreloadTargetPos == targetPos) return
 
+        // 目标已变化：先把上一个预载（View + 桥接流）彻底释放，再做后续判断。
+        // 否则下面「规格不支持 / 冷却中」的早退分支会把旧 View 留在邻页、
+        // 旧 SMB 流继续挂在 registry 上，形成真实的句柄泄漏。
+        if (mNextVideoView != null || mNextPreloadJob != null || mNextPreloadStreamId != null) {
+            cancelPreload()
+        }
+
         val nextPos = targetPos
         val videoBean = mVideoList[nextPos]
         val targetUrl = videoBean.videoUrl
@@ -1088,8 +1098,6 @@ class ShortVideoActivity : BaseActivity() {
         }
         // 不按静态规格跳过：1440x2560 这类边界规格实测大多能预载成功，
         // 一刀切会让回滑 / 慢滑丢首帧。只有真正失败过的规格 / url 才跳过。
-
-        cancelPreload()
 
         logAndCache(TAG, "D", "preload start: pos=$nextPos")
         val nextView = CustomVideoView(this)
