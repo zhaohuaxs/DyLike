@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +98,10 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
     private var baseMediaSource: MediaSource? = null
     private var externalAudioSource: MediaSource? = null
     private var externalSubtitleSource: MediaSource? = null
+    // HLS 回退：URL 不含 ".m3u8" 时会被判为 Progressive，解析失败后强制按 HLS 重建一次
+    private var currentPath: String? = null
+    private var currentHeaders: Map<String, String>? = null
+    private var hlsFallbackTried = false
 
     // 章节相关
     private var chapters: List<ChapterNode> = emptyList()
@@ -209,6 +214,9 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
         // Cache selection used to live in CustomVideoView. Keeping it here prevents player-ui from
         // importing Exo media-source helpers just to choose a data source implementation.
 
+        currentPath = path
+        currentHeaders = headers
+        hlsFallbackTried = false
         mNetworkSpeedMeter.reset()
         if (isCacheEnabled) {
             mMediaSource = mMediaSourceHelper.getMediaSource(path, headers, true, mNetworkSpeedMeter)
@@ -681,6 +689,70 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
         )
     }
 
+    override fun onPlayerError(error: PlaybackException) {
+        // 1A：仅 http(s) 且 URL 不含 ".m3u8" 的 HLS 会被当成 Progressive，解析失败时按 HLS 重建一次
+        if (tryHlsFallback(error)) {
+            return
+        }
+        super.onPlayerError(error)
+    }
+
+    /**
+     * HLS 回退：仅对「容器/清单无法解析」且尚未回退过的 http(s) 地址生效，回退时保持播放进度与播放意图。
+     * 本地文件、content://、smb:// 等非网络地址不可能是被误判的 HLS，直接走原错误路径，避免无意义的重建。
+     */
+    private fun tryHlsFallback(error: PlaybackException): Boolean {
+        if (hlsFallbackTried) {
+            return false
+        }
+        val path = currentPath ?: return false
+        if (!isParsingUnsupported(error)) {
+            return false
+        }
+        val isHttpUrl = path.startsWith("http://", ignoreCase = true) ||
+            path.startsWith("https://", ignoreCase = true)
+        if (!isHttpUrl || path.contains(".m3u8", ignoreCase = true)) {
+            return false
+        }
+        val player = internalPlayer ?: return false
+        hlsFallbackTried = true
+        Log.d(this, "hls fallback", path)
+        return try {
+            val position = player.currentPosition
+            val playWhenReady = player.playWhenReady
+            mNetworkSpeedMeter.reset()
+            val hlsSource = mMediaSourceHelper.getHlsMediaSource(
+                path,
+                currentHeaders,
+                isCacheEnabled,
+                mNetworkSpeedMeter
+            )
+            baseMediaSource = hlsSource
+            externalAudioSource = null
+            externalSubtitleSource = null
+            mMediaSource = hlsSource
+            player.setMediaSource(hlsSource)
+            player.seekTo(position)
+            player.prepare()
+            if (playWhenReady) {
+                player.play()
+            }
+            true
+        } catch (e: Exception) {
+            Log.d(this, "hls fallback failed", e)
+            false
+        }
+    }
+
+    private fun isParsingUnsupported(error: PlaybackException): Boolean {
+        if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
+        ) {
+            return true
+        }
+        return error.cause is UnrecognizedInputFormatException
+    }
+
     override fun reset() {
         // A reused Exo instance must not leak cue frames, pending subtitle selection state, or merged
         // external sources from the previous playback item into the next one.
@@ -690,6 +762,9 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
         externalSubtitleSource = null
         pendingSelectSubtitle = false
         pendingTextTrackSnapshot = emptySet()
+        currentPath = null
+        currentHeaders = null
+        hlsFallbackTried = false
         super.reset()
     }
 

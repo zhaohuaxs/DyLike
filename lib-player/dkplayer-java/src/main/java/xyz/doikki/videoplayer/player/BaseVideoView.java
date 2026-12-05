@@ -951,6 +951,13 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
     }
 
     /**
+     * 最近一次播放错误的 HTTP 状态码，-1 表示未知/非 HTTP 错误
+     */
+    public int getLastHttpErrorCode() {
+        return mMediaPlayer != null ? mMediaPlayer.getLastHttpErrorCode() : -1;
+    }
+
+    /**
      * 设置播放速度
      */
     @Override

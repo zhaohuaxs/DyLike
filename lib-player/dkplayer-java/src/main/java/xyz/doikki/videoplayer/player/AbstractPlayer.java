@@ -162,6 +162,14 @@ public abstract class AbstractPlayer {
     }
 
     /**
+     * 最近一次播放错误的 HTTP 状态码，-1 表示未知/非 HTTP 错误。
+     * 用于上层区分 4xx（不应重试）与瞬时网络错误，默认返回 -1 表示不支持。
+     */
+    public int getLastHttpErrorCode() {
+        return -1;
+    }
+
+    /**
      * 是否允许在保持 render view 与 native 实例的情况下换源。
      * 默认 false，后端必须显式声明支持，避免改变 Exo/IJK 的既有释放语义。
      */

@@ -15,7 +15,6 @@ import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
-import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.datasource.TransferListener;
 import androidx.media3.datasource.cache.Cache;
 import androidx.media3.datasource.cache.CacheDataSource;
@@ -30,12 +29,10 @@ import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 
 import java.io.File;
-import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Map;
 
 import me.lingci.lib.base.okhttp.OkUtil;
-import me.lingci.lib.base.util.HttpUtil;
 import me.lingci.lib.base.util.Log;
 import me.lingci.lib.player.exo.datasource.NetworkSpeedMeter;
 import me.lingci.lib.player.exo.datasource.RetryDataSource;
@@ -51,8 +48,6 @@ public final class ExoMediaSourceHelper {
 
     private final String mUserAgent;
     private final Context mAppContext;
-    private HttpDataSource.Factory mHttpDataSourceFactory;
-    private OkHttpDataSource.Factory mOkHttpDataSourceFactory;
     private Cache mCache;
 
     private Boolean useOkhttp = false;
@@ -122,27 +117,9 @@ public final class ExoMediaSourceHelper {
                     .createMediaSource(MediaItem.fromUri(contentUri));
         }
         int contentType = inferContentType(uri);
-        DataSource.Factory factory;
-        if (networkSpeedMeter != null) {
-            factory = getDataSourceFactory(uri, headers, isCache, networkSpeedMeter);
-        } else {
-            if (isCache) {
-                factory = getCacheDataSourceFactory();
-            } else {
-                factory = getDataSourceFactory();
-            }
-            // headers 必须下发给「实际用到的那个工厂」：跳过 TLS 校验时会强制走 OkHttp，
-            // 若仍按 useOkhttp 判断，鉴权头会被设到没被使用的 Http 工厂上，表现为 401。
-            if (useOkhttp || isSkipTlsVerify()) {
-                if (mOkHttpDataSourceFactory != null) {
-                    setOkHeaders(headers);
-                }
-            } else {
-                if (mHttpDataSourceFactory != null) {
-                    setHeaders(headers);
-                }
-            }
-        }
+        // 每次播放都新建 DataSource 工厂：headers 是「本次媒体」的语义，
+        // 复用工厂会把上一部视频的 Referer/Cookie 残留到下一部（365yg 这类 CDN 会直接 403）。
+        DataSource.Factory factory = getDataSourceFactory(uri, headers, isCache, networkSpeedMeter);
         if (uri.startsWith("/") && contentType == C.CONTENT_TYPE_OTHER) {
             contentUri = Uri.fromFile(new File(uri));
         }
@@ -154,6 +131,22 @@ public final class ExoMediaSourceHelper {
             default ->
                     new ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(contentUri));
         };
+    }
+
+    /**
+     * 强制按 HLS 解析。用于 URL 不含 ".m3u8" 但内容实际是 manifest 的场景：
+     * 首次 Progressive 解析失败后回退到 HLS，避免只能靠 URL 后缀判型。
+     */
+    @OptIn(markerClass = UnstableApi.class)
+    public MediaSource getHlsMediaSource(
+            String uri,
+            Map<String, String> headers,
+            boolean isCache,
+            NetworkSpeedMeter networkSpeedMeter
+    ) {
+        Uri contentUri = Uri.parse(uri);
+        DataSource.Factory factory = getDataSourceFactory(uri, headers, isCache, networkSpeedMeter);
+        return new HlsMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(contentUri));
     }
 
     /**
@@ -249,118 +242,11 @@ public final class ExoMediaSourceHelper {
     }
 
     @OptIn(markerClass = UnstableApi.class)
-    private DataSource.Factory getCacheDataSourceFactory() {
-        if (mCache == null) {
-            mCache = newCache();
-        }
-        return new CacheDataSource.Factory()
-                .setCache(mCache)
-                .setUpstreamDataSourceFactory(getDataSourceFactory())
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
-    }
-
-    @OptIn(markerClass = UnstableApi.class)
     private Cache newCache() {
         return new SimpleCache(
                 new File(mAppContext.getExternalCacheDir(), "exo-video-cache"),//缓存目录
                 new LeastRecentlyUsedCacheEvictor(512 * 1024 * 1024),//缓存大小，默认512M，使用LRU算法实现
                 new StandaloneDatabaseProvider(mAppContext));
-    }
-
-    /**
-     * Returns a new DataSource factory.
-     *
-     * @return A new DataSource factory.
-     */
-    private DataSource.Factory getDataSourceFactory() {
-        // 与 getDataSourceFactory(uri, headers, isCache) 保持一致：跳过 TLS 校验时必须走 OkHttp
-        boolean skipTls = isSkipTlsVerify();
-        // 每次起播一行，方便排查「自签证书站点为什么还是失败」：能看到实际选的数据源与开关状态
-        Log.d(TAG_TLS, "dataSource okhttp=" + (useOkhttp || skipTls) + " skipTls=" + skipTls
-                + " retry=" + RetryDataSource.DEFAULT_MAX_ATTEMPTS);
-        if (useOkhttp || skipTls) {
-            return new DefaultDataSource.Factory(mAppContext,
-                    new RetryDataSource.Factory(getOkHttpDataSourceFactory()));
-        }
-        return new DefaultDataSource.Factory(mAppContext,
-                new RetryDataSource.Factory(getHttpDataSourceFactory()));
-    }
-
-    /**
-     * Returns a new HttpDataSource factory.
-     *
-     * @return A new HttpDataSource factory.
-     */
-    @OptIn(markerClass = UnstableApi.class)
-    private DataSource.Factory getHttpDataSourceFactory() {
-        if (mHttpDataSourceFactory == null) {
-            mHttpDataSourceFactory = new DefaultHttpDataSource.Factory()
-                    .setUserAgent(mUserAgent)
-                    .setAllowCrossProtocolRedirects(true);
-        }
-        return mHttpDataSourceFactory;
-    }
-
-    /**
-     * Returns a new HttpDataSource factory.
-     *
-     * @return A new HttpDataSource factory.
-     */
-    @OptIn(markerClass = UnstableApi.class)
-    private DataSource.Factory getOkHttpDataSourceFactory() {
-        if (mOkHttpDataSourceFactory == null) {
-            mOkHttpDataSourceFactory = new OkHttpDataSource.Factory(new Call.Factory(){
-                @NonNull
-                @Override
-                public Call newCall(@NonNull Request request) {
-                    request.headers().forEach(pair ->
-                            Log.d("okhttp " + pair.getFirst() + " " + pair.getSecond())
-                    );
-                    return okClient().newCall(request);
-                }
-            });
-            mOkHttpDataSourceFactory.setUserAgent(mUserAgent);
-        }
-        return mOkHttpDataSourceFactory;
-    }
-
-    @OptIn(markerClass = UnstableApi.class)
-    private void setHeaders(Map<String, String> headers) {
-        if (headers != null && !headers.isEmpty()) {
-            // 如果发现用户通过header传递了UA，则强行将HttpDataSourceFactory里面的userAgent字段替换成用户的
-            if (headers.containsKey("User-Agent")) {
-                String value = headers.remove("User-Agent");
-                if (!TextUtils.isEmpty(value)) {
-                    try {
-                        Field userAgentField = mHttpDataSourceFactory.getClass().getDeclaredField("userAgent");
-                        userAgentField.setAccessible(true);
-                        userAgentField.set(mHttpDataSourceFactory, value);
-                    } catch (Exception e) {
-                        //ignore
-                    }
-                }
-            }
-            Log.d(this, "setHeaders", headers);
-            mHttpDataSourceFactory.setDefaultRequestProperties(headers);
-        }
-    }
-
-    @OptIn(markerClass = UnstableApi.class)
-    private void setOkHeaders(Map<String, String> headers) {
-        if (headers != null && !headers.isEmpty()) {
-            // 如果发现用户通过header传递了UA，则强行将HttpDataSourceFactory里面的userAgent字段替换成用户的
-            if (headers.containsKey("User-Agent")) {
-                String value = headers.remove("User-Agent");
-                if (!TextUtils.isEmpty(value)) {
-                    mOkHttpDataSourceFactory.setUserAgent(value);
-                }
-            }
-            Log.d(this, "setHeaders", headers);
-            mOkHttpDataSourceFactory.setDefaultRequestProperties(headers);
-        } else {
-            mOkHttpDataSourceFactory.setDefaultRequestProperties(new HashMap<>());
-            mOkHttpDataSourceFactory.setUserAgent(HttpUtil.EDGE_UA);
-        }
     }
 
     public void setCache(Cache cache) {

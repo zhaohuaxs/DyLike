@@ -14,6 +14,7 @@ import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.Clock;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -47,6 +48,8 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     protected final NetworkSpeedMeter mNetworkSpeedMeter = new NetworkSpeedMeter();
     /** 主视频请求头，供外挂字幕/音轨继承鉴权语义。 */
     protected Map<String, String> mCurrentRequestHeaders;
+    /** 最近一次播放错误的 HTTP 状态码，-1 表示不是 HTTP 错误或尚未发生错误。 */
+    protected int mLastHttpErrorCode = -1;
 
     private PlaybackParameters mSpeedPlaybackParameters;
 
@@ -115,6 +118,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     @Override
     public void setDataSource(String path, Map<String, String> headers) {
         mNetworkSpeedMeter.reset();
+        mLastHttpErrorCode = -1;
         mCurrentRequestHeaders = headers == null ? null : new java.util.HashMap<>(headers);
         mMediaSource = mMediaSourceHelper.getMediaSource(path, headers, false, mNetworkSpeedMeter);
     }
@@ -290,6 +294,21 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         return mNetworkSpeedMeter.getBytesPerSecond();
     }
 
+    /** 已缓存的可播放时长：缓冲到的位置减去当前播放位置 */
+    @Override
+    public long getCachedDuration() {
+        if (mInternalPlayer == null) {
+            return 0;
+        }
+        return Math.max(0, mInternalPlayer.getBufferedPosition() - mInternalPlayer.getCurrentPosition());
+    }
+
+    /** 最近一次播放错误的 HTTP 状态码，供上层区分 4xx（不应重试）与瞬时网络错误 */
+    @Override
+    public int getLastHttpErrorCode() {
+        return mLastHttpErrorCode;
+    }
+
     @Override
     public void onPlaybackStateChanged(int playbackState) {
         SurfaceRenderTrace.d("ExoMediaPlayer", "onPlaybackStateChanged state=" + playbackState + " preparing=" + mIsPreparing);
@@ -325,9 +344,23 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     @Override
     public void onPlayerError(@NonNull PlaybackException error) {
         SurfaceRenderTrace.e("ExoMediaPlayer", "onPlayerError code=" + error.errorCode + " " + error.getMessage());
+        mLastHttpErrorCode = findHttpErrorCode(error);
         if (mPlayerEventListener != null) {
             mPlayerEventListener.onError();
         }
+    }
+
+    private static int findHttpErrorCode(Throwable error) {
+        Throwable cause = error;
+        int depth = 0;
+        while (cause != null && depth < 5) {
+            if (cause instanceof HttpDataSource.InvalidResponseCodeException) {
+                return ((HttpDataSource.InvalidResponseCodeException) cause).responseCode;
+            }
+            cause = cause.getCause();
+            depth++;
+        }
+        return -1;
     }
 
     @Override
