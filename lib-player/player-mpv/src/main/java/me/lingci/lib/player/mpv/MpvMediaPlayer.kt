@@ -87,6 +87,12 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
     private var activeBridgeStreamId: String? = null
     private var pendingBridgeStreamId: String? = null
     private val externalBridgeStreams = mutableMapOf<String, String>()
+    /**
+     * 播放源代次：每次 setDataSource 递增，用于丢弃切源后才完成的外部轨道异步注册。
+     * MPV 实例会在切集时复用，迟到的 sub-add 会直接挂到新视频上。
+     */
+    @Volatile
+    private var mediaGeneration = 0
     @Volatile
     private var hasAttachedSurface = false
 
@@ -602,13 +608,17 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
             return
         }
 
+        val generation = mediaGeneration
         playerScopeIO.launch {
             var externalSource: SmbExternalTrackSource.Resolved? = null
             var handedOff = false
             val success = try {
                 externalSource = SmbExternalTrackSource.open(request.uri.toString(), request.headers)
                 withContext(Dispatchers.Main) {
-                    if (isReleased || isReleasing || isNativeDestroyed || !isMpvInitialized) {
+                    // 切源后才完成的注册必须丢弃，否则字幕会挂到新视频上。
+                    if (isReleased || isReleasing || isNativeDestroyed || !isMpvInitialized ||
+                        generation != mediaGeneration
+                    ) {
                         false
                     } else {
                         handedOff = true
@@ -636,7 +646,11 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
         if (!isMpvInitialized || isNativeDestroyed) return false
         val isSmb = request.uri.scheme.equals("smb", ignoreCase = true)
         L.d("MPV external track add type=${request.type} bridge=$isSmb")
-        if (!isSmb && request.headers.isNotEmpty()) {
+        // WebDAV 等远程字幕会先缓存成本地文件，file:// 轨道不需要也用不上 headers；
+        // 只有 http(s) 远程轨道才存在 headers 无法透传的问题。
+        val isRemoteHttp = request.uri.scheme.equals("http", ignoreCase = true) ||
+            request.uri.scheme.equals("https", ignoreCase = true)
+        if (!isSmb && isRemoteHttp && request.headers.isNotEmpty()) {
             L.w("MPV external track headers are not supported")
             return false
         }
@@ -1026,6 +1040,8 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
 
     override fun setDataSource(path: String?, headers: Map<String, String>?) {
         if (isReleasing || isReleased || isNativeDestroyed) return
+        // 新来源请求即视为切源：让仍在打开 SMB 的字幕/音轨异步注册失效。
+        mediaGeneration++
         val bridgeStreamId = SmbHttpBridge.streamIdFromUrl(path)
         Log.d(this, "setDataSource", "bridge=${bridgeStreamId != null}", "pathLength=${path?.length ?: 0}")
         if (path.isNullOrBlank()) {
