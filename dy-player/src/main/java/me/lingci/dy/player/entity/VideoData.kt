@@ -9,13 +9,13 @@ import androidx.room3.Index
 import androidx.room3.Ignore
 import androidx.room3.PrimaryKey
 import androidx.room3.ColumnTypeConverters
+import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.Serializable
 import me.lingci.dy.player.room.StorageTypeConverter
 import me.lingci.lib.base.okhttp.RedirectResolver
 import me.lingci.lib.base.storage.entity.StorageType
-import me.lingci.lib.base.util.CodeUtil
 import me.lingci.lib.base.util.Log
 import me.lingci.lib.base.util.md5
 import java.io.File
@@ -77,6 +77,19 @@ data class VideoData(
 
     ) : Parcelable {
 
+    /**
+     * beanId 缓存：本地扫描出来的 VideoData 没有 id，重复 Diff/排序时每次都重算 MD5 非常昂贵。
+     * key 同时包含 id 与 videoUrl，id 后续被赋值/变更时会自动失效，避免返回旧值。
+     * Room：@Ignore 不落库；Parcelize/序列化只处理主构造参数，不会带上缓存。
+     */
+    @Ignore
+    @IgnoredOnParcel
+    private var beanIdCacheKey: String? = null
+
+    @Ignore
+    @IgnoredOnParcel
+    private var beanIdCacheValue: String? = null
+
     companion object {
         const val TOKEN_KEY: String = "Authorization"
     }
@@ -98,18 +111,21 @@ data class VideoData(
         return headers[TOKEN_KEY]
     }
 
-    fun md5(): String {
-        if (id.isNotBlank()) {
-            return id
-        }
-        return CodeUtil.md5(videoUrl)
-    }
+    /**
+     * 缩略图/字幕文件名使用的稳定 key：有 id 用 id，否则用 videoUrl 的 md5。
+     * 与 [beanId] 语义一致，复用同一份缓存，避免绑定 item 时重复计算。
+     */
+    fun md5(): String = beanId()
 
     fun beanId(): String {
-        if (id.isBlank()) {
-            return videoUrl.md5()
+        val cacheKey = if (id.isNotBlank()) "id:$id" else "url:$videoUrl"
+        if (cacheKey == beanIdCacheKey) {
+            beanIdCacheValue?.let { return it }
         }
-        return id
+        val value = if (id.isNotBlank()) id else videoUrl.md5()
+        beanIdCacheKey = cacheKey
+        beanIdCacheValue = value
+        return value
     }
 
     /**

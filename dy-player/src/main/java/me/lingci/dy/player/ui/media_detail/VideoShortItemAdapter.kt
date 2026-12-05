@@ -23,6 +23,14 @@ class VideoShortItemAdapter(
         // 缩略图宽高比缓存：key 为 videoUrl 的 md5，value 为宽高比字符串
         // 避免每次 bindData 都通过 BitmapFactory 解码图片尺寸造成 IO 开销
         private val ratioCache = mutableMapOf<String, String>()
+
+        /**
+         * DiffUtil 规模阈值。
+         *
+         * 排序/搜索会让列表整体换位，DiffUtil（Myers）的比较次数接近 O(n²)；
+         * 超过该规模后动画收益很低，直接全量刷新更稳。
+         */
+        private const val DIFF_THRESHOLD = 150
     }
 
     private var onLongItemClick: ((v: View, item: VideoData, position: Int) -> Unit)? = null
@@ -159,11 +167,26 @@ class VideoShortItemAdapter(
     }
 
     /**
-     * 使用 DiffUtil 增量更新数据，替代 BaseAdapter 的全量 notifyDataSetChanged
-     * 注意：此方法直接操作 dataSet（与父类 dataList 同一引用），保持数据源一致
-     * 用于搜索过滤、排序等场景，避免瀑布流位置跳动
+     * 全量替换数据并刷新。
+     *
+     * 排序本身就是整体换位，DiffUtil 的动画收益接近 0，成本却是 O(n²)；
+     * 搜索过滤超过阈值时同样走这里。BaseAdapter.updateData 只绑定可见 item，
+     * 实际开销远小于大列表 diff。
+     */
+    private fun applyList(newData: List<VideoData>) {
+        super.updateData(newData)
+    }
+
+    /**
+     * 小列表使用 DiffUtil 增量更新，避免瀑布流位置跳动；
+     * 大列表直接全量刷新，避免 Myers 比较次数爆炸。
+     * 注意：此方法直接操作 dataSet（与父类 dataList 同一引用），保持数据源一致。
      */
     fun updateDataWithDiff(newData: List<VideoData>) {
+        if (dataSet.size > DIFF_THRESHOLD || newData.size > DIFF_THRESHOLD) {
+            applyList(newData)
+            return
+        }
         val oldList = dataSet.toList()
         val diffResult = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize(): Int = oldList.size
@@ -186,28 +209,30 @@ class VideoShortItemAdapter(
     }
 
     fun sorted() {
-        val reversed = dataSet.reversed().toMutableList()
-        updateDataWithDiff(reversed)
+        applyList(dataSet.reversed().toMutableList())
     }
 
     fun sortByName(ascending: Boolean) {
-        val sorted = dataSet.toMutableList()
-        sorted.sortBy { it.name.lowercase() }
-        if (!ascending) sorted.reverse()
-        updateDataWithDiff(sorted)
+        val sorted = dataSet.toMutableList().apply {
+            sortBy { it.name.lowercase() }
+            if (!ascending) reverse()
+        }
+        applyList(sorted)
     }
 
     fun sortByModifiedTime(ascending: Boolean) {
-        val sorted = dataSet.toMutableList()
-        sorted.sortBy { videoData ->
-            if (videoData.type == StorageType.LOCAL_STORAGE) {
-                File(videoData.videoUrl).lastModified()
-            } else {
-                0L
+        val sorted = dataSet.toMutableList().apply {
+            sortBy { videoData ->
+                if (videoData.type == StorageType.LOCAL_STORAGE) {
+                    // 目录加载时已预填 lastModified；旧数据兜底再 stat 一次
+                    videoData.lastModified.takeIf { it > 0 } ?: File(videoData.videoUrl).lastModified()
+                } else {
+                    0L
+                }
             }
+            if (!ascending) reverse()
         }
-        if (!ascending) sorted.reverse()
-        updateDataWithDiff(sorted)
+        applyList(sorted)
     }
 
     fun getLastPlayPosition(): Int {

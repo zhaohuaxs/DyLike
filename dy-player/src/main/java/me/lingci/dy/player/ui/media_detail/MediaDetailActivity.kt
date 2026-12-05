@@ -18,7 +18,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -100,6 +102,7 @@ class MediaDetailActivity : BaseActivity(), MenuProvider {
     private var emptyTips = "没有媒体，下载再用吧" // 空数据提示
     private var originalVideoData: MutableList<VideoData> = mutableListOf() // 原始完整数据，用于搜索过滤时恢复
     private var currentKeyword = "" // 当前搜索关键词
+    private var filterJob: Job? = null // 搜索防抖任务，避免每个字符都触发一次过滤
     private var wasPaused = false // 是否曾离开过页面（区分 onCreate 后的首个 onResume，用于返回时重查收藏）
     /**
      * 缩略图预热窗口队列。
@@ -327,12 +330,13 @@ class MediaDetailActivity : BaseActivity(), MenuProvider {
         val searchView = searchItem.actionView as SearchView
         searchView.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean {
+                filterJob?.cancel()
                 filterVideoData(query.orEmpty())
                 return true
             }
 
             override fun onQueryTextChange(newText: String?): Boolean {
-                filterVideoData(newText.orEmpty())
+                scheduleFilter(newText.orEmpty())
                 return true
             }
         })
@@ -398,38 +402,40 @@ class MediaDetailActivity : BaseActivity(), MenuProvider {
     /**
      * 排序视频数据
      * 排序作用于原始数据，然后重新应用搜索过滤
+     *
+     * 只排一次：之前 originalVideoData 排一次、adapter 内部再排一次，属于重复工作；
+     * 现在排序结果统一经 filterVideoData 下发，短视频模式大列表走全量刷新，避免 DiffUtil O(n²)。
      */
     private fun sortVideoData(sortType: SortType) {
+        filterJob?.cancel() // 排序后以当前关键词为准，丢弃尚未执行的防抖过滤
         when (sortType) {
-            SortType.NAME_ASC -> {
-                originalVideoData.sortBy { it.name.lowercase() }
-                if (shortMode) videoShortItemAdapter.sortByName(true) else mediaDetailAdapter.sortByName(true)
-            }
-            SortType.NAME_DESC -> {
-                originalVideoData.sortByDescending { it.name.lowercase() }
-                if (shortMode) videoShortItemAdapter.sortByName(false) else mediaDetailAdapter.sortByName(false)
-            }
-            SortType.MODIFIED_ASC -> {
-                originalVideoData.sortBy { getModifiedTime(it) }
-                if (shortMode) videoShortItemAdapter.sortByModifiedTime(true) else mediaDetailAdapter.sortByModifiedTime(true)
-            }
-            SortType.MODIFIED_DESC -> {
-                originalVideoData.sortByDescending { getModifiedTime(it) }
-                if (shortMode) videoShortItemAdapter.sortByModifiedTime(false) else mediaDetailAdapter.sortByModifiedTime(false)
-            }
+            SortType.NAME_ASC -> originalVideoData.sortBy { it.name.lowercase() }
+            SortType.NAME_DESC -> originalVideoData.sortByDescending { it.name.lowercase() }
+            SortType.MODIFIED_ASC -> originalVideoData.sortBy { getModifiedTime(it) }
+            SortType.MODIFIED_DESC -> originalVideoData.sortByDescending { getModifiedTime(it) }
         }
         filterVideoData(currentKeyword)
     }
 
     /**
      * 获取文件修改时间
-     * 本地文件从文件系统获取，其他类型返回0
+     * 本地文件优先使用加载时预填的 lastModified，旧数据兜底再 stat 一次；其他类型返回 0
      */
     private fun getModifiedTime(videoData: VideoData): Long {
-        return if (videoData.type == StorageType.LOCAL_STORAGE) {
-            File(videoData.videoUrl).lastModified()
-        } else {
-            0L
+        if (videoData.type != StorageType.LOCAL_STORAGE) return 0L
+        return videoData.lastModified.takeIf { it > 0 }
+            ?: File(videoData.videoUrl).lastModified()
+    }
+
+    /**
+     * 搜索防抖：连续输入时只执行最后一次过滤，避免每个字符都触发列表更新。
+     */
+    private fun scheduleFilter(keyword: String) {
+        currentKeyword = keyword
+        filterJob?.cancel()
+        filterJob = lifecycleScope.launch {
+            delay(250)
+            filterVideoData(keyword)
         }
     }
 
@@ -445,7 +451,7 @@ class MediaDetailActivity : BaseActivity(), MenuProvider {
             originalVideoData.filter { it.name.contains(keyword, ignoreCase = true) }
         }
         if (shortMode) {
-            // 短视频模式使用 DiffUtil 增量更新，避免瀑布流位置跳动
+            // 短视频模式按列表规模选择 DiffUtil 增量更新或全量刷新，避免大列表 diff 卡顿
             videoShortItemAdapter.updateDataWithDiff(filtered)
         } else {
             mediaDetailAdapter.updateData(filtered)
@@ -879,11 +885,19 @@ class MediaDetailActivity : BaseActivity(), MenuProvider {
                 // 本地类型
                 binding.toolbar.title = "${mediaData.title}详情"
                 binding.btnDanmakuBinding.visibility = if (shortMode) View.GONE else View.VISIBLE
-                var path = mediaData.path
-                if (path.isBlank()) {
-                    path = FileOperator.movieFolder.path
-                }
-                FileOperator.getSortedFiles(File(path), FileOperator.VIDEO_EXTENSIONS).map { VideoData(it) }.toMutableList().let { videoData ->
+                val path = mediaData.path.ifBlank { FileOperator.movieFolder.path }
+                lifecycleScope.launch {
+                    // 列目录、排序、MD5 预热全部放 IO，避免大目录阻塞主线程
+                    val videoData = withContext(Dispatchers.IO) {
+                        FileOperator.getSortedFiles(File(path), FileOperator.VIDEO_EXTENSIONS)
+                            .map { file ->
+                                VideoData(file).apply {
+                                    lastModified = file.lastModified()
+                                    id = beanId() // 预填稳定 id，后续 beanId 直接命中，不再重复 MD5
+                                }
+                            }
+                            .toMutableList()
+                    }
                     binding.tvInfo.text = "${mediaData.path} \n包含 ${videoData.size} 条媒体"
                     binding.playButton.visibility = if (shortMode || videoData.isEmpty()) View.GONE else View.VISIBLE
                     logD("lastPlay", mediaData.playLast)
@@ -951,6 +965,7 @@ class MediaDetailActivity : BaseActivity(), MenuProvider {
     private fun changeRecycler(videoData: MutableList<VideoData>) {
         originalVideoData = videoData.toMutableList()
         currentKeyword = ""
+        filterJob?.cancel()
         // 缩略图不再全量扫描：启动窗口消费者，布局完成后再请求首屏
         startThumbWarmup()
         if (shortMode) {
