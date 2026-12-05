@@ -26,7 +26,9 @@ data class PlaybackSettingsState(
     val audioFadeEnabled: Boolean = false,
     val audioFadeInDuration: Int = 1000,
     val audioFadeOutDuration: Int = 1000,
-    val shortRandom: Boolean = true
+    val shortRandom: Boolean = true,
+    /** 短视频页是否锁定竖屏（默认开启，关闭后跟随系统自动旋转） */
+    val shortKeepPortrait: Boolean = true
 )
 
 /** 媒体库与显示偏好：媒体库详情页、封面比例、新首页 UI 开关；与 [PlaybackSettingsState] 共用同一个 SP 写入入口 */

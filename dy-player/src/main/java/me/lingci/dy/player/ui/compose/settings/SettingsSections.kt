@@ -72,6 +72,13 @@ fun LazyListScope.playbackSettings(
             state.shortRandom
         ) { onChange(state.copy(shortRandom = it)) }
     }
+    item {
+        ToggleRow(
+            stringResource(R.string.hint_short_keep_portrait),
+            stringResource(R.string.hint_short_keep_portrait_desc),
+            state.shortKeepPortrait
+        ) { onChange(state.copy(shortKeepPortrait = it)) }
+    }
     item { GroupLabel(stringResource(R.string.settings_section_audio)) }
     item {
         ToggleRow(

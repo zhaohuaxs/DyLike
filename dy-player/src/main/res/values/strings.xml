@@ -89,6 +89,8 @@
     <string name="hint_long_short_video_desc">长视频支持加载弹幕，短视频支持上下滑动</string>
     <string name="hint_short_random">短视频随机播放</string>
     <string name="hint_short_random_desc">默认随机，竖屏短剧可以关闭此项</string>
+    <string name="hint_short_keep_portrait">短视频保持竖屏</string>
+    <string name="hint_short_keep_portrait_desc">开启后短视频播放页不随手机方向自动横屏；宽屏视频仍可点全屏按钮手动横屏</string>
     <string name="hint_auto_next">长视频自动播放下一集</string>
     <string name="hint_auto_next_desc">关闭后将不自动播放下一集</string>
     <string name="hint_loop_list">长视频列表循环播放</string>

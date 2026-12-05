@@ -111,6 +111,14 @@ open class SpUtil(context: Context) : SpBase(context) {
 
     var shortRandom by SPManager.boolean(true)
 
+    /**
+     * 短视频保持竖屏。
+     *
+     * 短视频页只有竖屏布局，默认锁定竖屏，避免系统「自动旋转」把 feed 转成未适配的横屏；
+     * 关闭后恢复 UNSPECIFIED，交还给系统方向设置。
+     */
+    var shortKeepPortrait by SPManager.boolean(true)
+
     var dmGradientMode by SPManager.boolean(false)
 
     var dmGradientRatio by SPManager.int(40)

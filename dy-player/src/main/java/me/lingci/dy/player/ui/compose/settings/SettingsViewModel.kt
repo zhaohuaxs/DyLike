@@ -111,6 +111,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             sp.audioFadeOutDuration = updated.audioFadeOutDuration
         }
         if (updated.shortRandom != current.shortRandom) sp.shortRandom = updated.shortRandom
+        if (updated.shortKeepPortrait != current.shortKeepPortrait) {
+            sp.shortKeepPortrait = updated.shortKeepPortrait
+        }
 
         update { it.copy(player = updated) }
     }
@@ -276,7 +279,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         audioFadeEnabled = sp.audioFadeEnabled,
         audioFadeInDuration = sp.audioFadeInDuration,
         audioFadeOutDuration = sp.audioFadeOutDuration,
-        shortRandom = sp.shortRandom
+        shortRandom = sp.shortRandom,
+        shortKeepPortrait = sp.shortKeepPortrait
     )
 
     private fun readLibrary() = LibrarySettingsState(

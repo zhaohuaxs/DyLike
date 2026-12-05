@@ -1,7 +1,9 @@
 package me.lingci.dy.player.ui.short_video
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.content.IntentFilter
 import android.content.res.Configuration
@@ -376,6 +378,8 @@ class ShortVideoActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 短视频页只有竖屏布局：默认尽早锁竖屏，避免系统自动旋转把 feed 转成未适配的横屏。
+        applyOrientationPolicy()
         AppUtil.setStatusBarTransparent(this)
         hideSysBar()
         mBinding = ActivityShortVideoBinding.inflate(layoutInflater)
@@ -618,6 +622,8 @@ class ShortVideoActivity : BaseActivity() {
                         applySubtitleTextSizeForPlayerState(VideoView.PLAYER_NORMAL)
                         isUserScroll.set(false)
                         updateSubtitleDocking()
+                        // 退出全屏后重新按设置应用方向策略：开关关闭时不能残留退出全屏写入的 PORTRAIT。
+                        applyOrientationPolicy()
                         if (isLandscape) {
                             isLandscape = false
                             mViewPagerImpl.scrollToPosition(mCurPos)
@@ -1819,6 +1825,10 @@ class ShortVideoActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         hideSysBar()
+        // 从设置页返回时让「保持竖屏」开关立即生效；全屏态不打断用户手动进入的横屏。
+        if (!::mVideoView.isInitialized || !mVideoView.isFullScreen) {
+            applyOrientationPolicy()
+        }
         if (::mVideoView.isInitialized) {
             mVideoView.resume()
             scheduleImmersive()
@@ -1840,6 +1850,21 @@ class ShortVideoActivity : BaseActivity() {
         }
         applySubtitleTextSizeForPlayerState(playerState)
         updateSubtitleDocking()
+    }
+
+    /**
+     * 按「短视频保持竖屏」设置应用屏幕方向策略。
+     *
+     * 短视频页只有竖屏布局：开启时固定 PORTRAIT；关闭时交还 UNSPECIFIED，跟随系统自动旋转。
+     * 只允许在非全屏态调用，否则会把用户通过全屏按钮手动进入的横屏顶回竖屏。
+     */
+    @SuppressLint("SourceLockedOrientationActivity")
+    private fun applyOrientationPolicy() {
+        requestedOrientation = if (spUtil.shortKeepPortrait) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     override fun onPause() {
