@@ -51,6 +51,12 @@ public abstract class GestureVideoController extends BaseVideoController impleme
 
     private boolean mIsDoubleTapTogglePlayEnabled = true;
 
+    /**
+     * 小窗 / PiP 期间锁定控制器 UI 交互（单击不唤出控制栏、滑动不调亮度/音量/进度）。
+     * PiP 状态由 Activity#isInPictureInPictureMode 实时推导，此开关主要用于 OEM 自由小窗。
+     */
+    private boolean mUiInteractionLocked = false;
+
     private LongPressAccelerator mLongPressAccelerator;
 
     public GestureVideoController(@NonNull Context context) {
@@ -115,6 +121,25 @@ public abstract class GestureVideoController extends BaseVideoController impleme
         mIsDoubleTapTogglePlayEnabled = enabled;
     }
 
+    /**
+     * 小窗 / PiP 期间锁定控制器 UI 交互：单击不再唤出控制栏，滑动不再调亮度/音量/进度。
+     * 退出小窗后需要恢复为 false。
+     */
+    public void setUiInteractionLocked(boolean locked) {
+        mUiInteractionLocked = locked;
+    }
+
+    /**
+     * 是否锁定控制器 UI 交互。
+     * PiP 状态由 Activity 实时推导，避免 enter/exit 回调丢失导致锁死；
+     * 显式开关用于不触发 PiP 回调的 OEM 自由小窗。
+     */
+    private boolean isUiInteractionLocked() {
+        if (mUiInteractionLocked) return true;
+        Activity activity = PlayerUtils.scanForActivity(getContext());
+        return activity != null && activity.isInPictureInPictureMode();
+    }
+
     @Override
     public void setPlayerState(int playerState) {
         super.setPlayerState(playerState);
@@ -151,6 +176,7 @@ public abstract class GestureVideoController extends BaseVideoController impleme
      */
     @Override
     public boolean onDown(MotionEvent e) {
+        if (isUiInteractionLocked()) return true;
         if (!isInPlaybackState() //不处于播放状态
                 || !mIsGestureEnabled //关闭了手势
                 || PlayerUtils.isEdge(getContext(), e)) //处于屏幕边沿
@@ -174,6 +200,7 @@ public abstract class GestureVideoController extends BaseVideoController impleme
      */
     @Override
     public boolean onSingleTapConfirmed(MotionEvent e) {
+        if (isUiInteractionLocked()) return true;
         if (isInPlaybackState()) {
             mControlWrapper.toggleShowState();
         }
@@ -194,6 +221,7 @@ public abstract class GestureVideoController extends BaseVideoController impleme
      */
     @Override
     public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
+        if (isUiInteractionLocked()) return true;
         if (!isInPlaybackState() //不处于播放状态
                 || !mIsGestureEnabled //关闭了手势
                 || !mCanSlide //关闭了滑动手势

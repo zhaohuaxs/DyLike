@@ -222,11 +222,13 @@ public abstract class BaseVideoController extends FrameLayout
      */
     @Override
     public void hide() {
-        if (mShowing) {
-            stopFadeOut();
-            handleVisibilityChanged(false, mHideAnim);
-            mShowing = false;
-        }
+        stopFadeOut();
+        mShowing = false;
+        // 即使 mShowing 已经是 false，也要把“隐藏”同步给组件：
+        // 组件可能因 XML 默认可见 / 状态不同步而真实可见，
+        // 若这里直接 return，后续所有 hide() 都会空转（PiP 控制栏残留即由此产生）。
+        // 注意：不能传 null，部分 Kotlin 组件将 anim 声明为非空参数。
+        handleVisibilityChanged(false, mHideAnim);
     }
 
     /**
@@ -599,17 +601,18 @@ public abstract class BaseVideoController extends FrameLayout
                 mOrientationHelper.disable();
                 mOrientation = 0;
                 mIsLocked = false;
-                mShowing = false;
+                // 复用 hide()：同步组件可见性并落逻辑状态，避免“mShowing=false 但组件仍可见”的脏状态
+                hide();
                 //由于游离组件是独立于控制器存在的，
                 //所以在播放器release的时候需要移除
                 removeAllDissociateComponents();
                 break;
             case VideoView.STATE_PLAYBACK_COMPLETED:
                 mIsLocked = false;
-                mShowing = false;
+                hide();
                 break;
             case VideoView.STATE_ERROR:
-                mShowing = false;
+                hide();
                 break;
         }
     }

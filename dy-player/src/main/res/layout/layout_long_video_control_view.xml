@@ -20,6 +20,7 @@
         android:id="@+id/center_container"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:visibility="gone"
         android:layout_gravity="center">
 
         <ImageView
@@ -43,6 +44,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="start|top"
+        android:visibility="gone"
         android:orientation="horizontal"
         android:padding="@dimen/dp8"
         android:background="@drawable/dkplayer_shape_standard_controller_top_bg"
@@ -188,6 +190,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginEnd="@dimen/dp16"
+        android:visibility="gone"
         android:layout_marginBottom="@dimen/dp8"
         android:layout_gravity="end|center_vertical">
 
@@ -233,6 +236,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
+        android:visibility="gone"
         android:background="@drawable/dkplayer_shape_stardard_controller_bottom_bg"
         android:paddingBottom="@dimen/dp16">
 

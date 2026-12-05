@@ -345,6 +345,17 @@ public class LongVideoControlView extends FrameLayout implements IControlCompone
         }
     }
 
+    /**
+     * 仅供调试/测试：控制栏任一容器是否处于可见状态。
+     * 用于验证 PiP 进入/退出时控制栏确实已隐藏。
+     */
+    public boolean isBarVisible() {
+        return mBinding.topContainer.getVisibility() == VISIBLE
+                || mBinding.bottomContainer.getVisibility() == VISIBLE
+                || mBinding.centerContainer.getVisibility() == VISIBLE
+                || mBinding.endContainer.getVisibility() == VISIBLE;
+    }
+
     @Override
     public void onPlayStateChanged(int playState) {
         updateNetworkSpeed();
@@ -358,6 +369,10 @@ public class LongVideoControlView extends FrameLayout implements IControlCompone
             case VideoView.STATE_PLAYING:
                 L.e("STATE_PLAYING " + hashCode());
                 setVisibility(VISIBLE);
+                // 恢复 f6de322 之前的语义：起播/续播立即隐藏自身四个容器，
+                // 不能依赖 mControlWrapper.hide()（其受 BaseVideoController.mShowing 门闩约束）。
+                onVisibilityChanged(false, null);
+                // 保留：同步隐藏控制器中的其它组件（锁按钮、时间、面板等）。
                 mControlWrapper.hide();
                 //mBinding.playBtn.setVisibility(GONE);
                 mBinding.playBtn.setSelected(true);

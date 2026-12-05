@@ -816,6 +816,18 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
                     consecutivePlayErrors = 0
                     onPlayStart()
                 }
+                // PiP 小窗的播放/暂停按钮需要跟随真实播放状态刷新。
+                // 不能只在 togglePlayPause() 里刷新：起播、缓冲、播完、错误等路径都会改变状态，
+                // 统一在状态回调里更新，避免按钮停留在进入 PiP 时的旧图标。
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode) {
+                    when (playState) {
+                        VideoView.STATE_PLAYING,
+                        VideoView.STATE_BUFFERED,
+                        VideoView.STATE_PAUSED,
+                        VideoView.STATE_PLAYBACK_COMPLETED,
+                        VideoView.STATE_ERROR -> videoView.post { updatePipActions() }
+                    }
+                }
                 if (playState == VideoView.STATE_ERROR) {
                     logAndCache("LongVideoActivity", "E", "STATE_ERROR pos=$mCurPos")
                     lifecycleScope.launch(Dispatchers.IO) {
@@ -2040,6 +2052,7 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
      */
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
+        android.util.Log.i("BgPlayDebug", "onPictureInPictureModeChanged: pip=$isInPictureInPictureMode")
         if (isInPictureInPictureMode) {
             enterPipUiState()
         } else {
@@ -2066,10 +2079,33 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
     private fun enterPipUiState() {
         // 隐藏控制器控制栏（弹幕组件 onVisibilityChanged 为空实现，不受影响）
         videoController.hide()
+        // 兜底：不依赖 BaseVideoController.mShowing 门闩，强制把长视频控制组件收敛到隐藏态。
+        // 即使此前处于“逻辑隐藏但实际可见”的脏状态，也能保证小窗里干净。
+        if (::longVideoControlView.isInitialized) {
+            longVideoControlView.onVisibilityChanged(false, null)
+            android.util.Log.i(
+                "BgPlayDebug",
+                "enterPipUiState: controllerShowing=${videoController.isShowing()} barVisible=${longVideoControlView.isBarVisible()}"
+            )
+        }
         // 关闭所有浮层面板（选集、弹幕配置、倍速等）
         closeAllPanelsForPip()
         // 弹幕：缩小字体 + 限制最多3行
         applyPipDanmakuConfig()
+        // 兜底：PiP 过渡可能只留下一次 BUFFERING，弹幕被暂停后等不到 BUFFERED/PLAYING。
+        // 延迟到窗口动画/Surface 重建完成后再检查，并用连续两次采样确认视频位置确实在推进，
+        // 避免把真正的缓冲误判成"视频在播、弹幕该恢复"。
+        if (::danmakuView.isInitialized) {
+            danmakuView.postDelayed({
+                if (!isInPictureInPictureMode) return@postDelayed
+                val firstPosition = videoView.currentPosition
+                danmakuView.postDelayed({
+                    if (!isInPictureInPictureMode) return@postDelayed
+                    if (videoView.currentPosition - firstPosition < 200L) return@postDelayed
+                    danmakuView.resumeIfPausedAfterPip("pip-enter")
+                }, 500L)
+            }, 1000L)
+        }
         // 注册 PiP 操作按钮广播接收器
         registerPipActionReceiver()
     }
@@ -2143,6 +2179,22 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
     }
 
     /**
+     * 当前是否处于“正在播放/准备播放”的活跃状态。
+     * PiP 的播放/暂停按钮按这个语义选图标：活跃态显示暂停，其余显示播放。
+     * 以 currentPlayState 为准，避免不同播放器内核 isPlaying() 的瞬时语义差异。
+     */
+    private fun isPlaybackActive(): Boolean {
+        return when (videoView.currentPlayState) {
+            VideoView.STATE_PREPARING,
+            VideoView.STATE_PLAYING,
+            VideoView.STATE_BUFFERING,
+            VideoView.STATE_BUFFERED -> true
+
+            else -> false
+        }
+    }
+
+    /**
      * 构建 PiP 窗口操作按钮列表（最多3个）。
      * - 上一集
      * - 播放/暂停（图标随播放状态动态切换）
@@ -2161,15 +2213,22 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
             )
         )
         // 播放/暂停（根据当前播放状态切换图标）
-        val playPauseIcon = if (videoView.isPlaying) {
+        // 用 currentPlayState 判断播放态，保证起播/暂停/缓冲/播完各路径语义一致。
+        val playbackActive = isPlaybackActive()
+        val playPauseIcon = if (playbackActive) {
             me.lingci.lib.player.ui.R.drawable.ic_pause_24
         } else {
             me.lingci.lib.player.ui.R.drawable.ic_play_arrow_24
         }
+        // Android 12+ 的 PipUtils.remoteActionsMatch 只比较 title/contentDescription/
+        // PendingIntent 等字段，不比较 RemoteAction 的图标。若播放/暂停两个 action 的
+        // 文案完全相同，系统会判定 actions 未变化，直接跳过菜单刷新，图标就永远停在
+        // 进入 PiP 时的那个。因此这里的文案必须随状态变化，顺带也符合无障碍语义。
+        val playPauseTitle = if (playbackActive) "暂停" else "播放"
         actions.add(
             createRemoteAction(
                 playPauseIcon,
-                "播放/暂停",
+                playPauseTitle,
                 PiPActionReceiver.ACTION_PLAY_PAUSE,
                 PiPActionReceiver.REQUEST_PLAY_PAUSE
             )
@@ -2219,11 +2278,21 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
      * PiP 窗口中点击播放/暂停按钮时调用。
      */
     private fun togglePlayPause() {
-        if (videoView.isPlaying) {
+        android.util.Log.i(
+            "BgPlayDebug",
+            "togglePlayPause before: state=${videoView.currentPlayState} isPlaying=${videoView.isPlaying} active=${isPlaybackActive()}"
+        )
+        // 用与图标一致的活跃态判定，避免 PREPARING/BUFFERING 等状态下
+        // 图标显示“暂停”但点击却执行 start() 的语义错位。
+        if (isPlaybackActive()) {
             videoView.pause()
         } else {
             videoView.start()
         }
+        android.util.Log.i(
+            "BgPlayDebug",
+            "togglePlayPause after: state=${videoView.currentPlayState} isPlaying=${videoView.isPlaying} active=${isPlaybackActive()}"
+        )
         // 播放状态变化后刷新 PiP 按钮图标
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             updatePipActions()
@@ -2235,6 +2304,11 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
      */
     @RequiresApi(Build.VERSION_CODES.O)
     private fun updatePipActions() {
+        android.util.Log.i(
+            "BgPlayDebug",
+            "updatePipActions: pip=$isInPictureInPictureMode state=${videoView.currentPlayState} " +
+                "isPlaying=${videoView.isPlaying} active=${isPlaybackActive()}"
+        )
         if (isInPictureInPictureMode) {
             val params = PictureInPictureParams.Builder()
                 .setActions(buildPipActions())

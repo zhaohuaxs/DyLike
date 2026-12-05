@@ -56,6 +56,11 @@ class DanmakuControlView : FrameLayout, IGestureComponent {
         private const val SYNC_THRESHOLD_MS = 500L
         private const val SYNC_DEBOUNCE_MS = 500L
 
+        /** 缓冲态暂停弹幕后，若视频实际已恢复推进、却没有等到 BUFFERED/PLAYING，兜底恢复。 */
+        private const val BUFFERING_WATCHDOG_DELAY_MS = 800L
+        private const val BUFFERING_WATCHDOG_MIN_ADVANCE_MS = 300L
+        private const val BUFFERING_WATCHDOG_MAX_ATTEMPTS = 2
+
         private const val INVALID_VALUE = -1L
     }
 
@@ -87,6 +92,11 @@ class DanmakuControlView : FrameLayout, IGestureComponent {
      * "播放器其实早就在播"。这里无条件记录，供 prepared() 重放。
      */
     private var lastPlayState = VideoView.STATE_IDLE
+
+    private var bufferingWatchdogPosition = INVALID_VALUE
+    private var bufferingWatchdogDanmuPosition = INVALID_VALUE
+    private var bufferingWatchdogAttempt = 0
+    private val bufferingWatchdogRunnable = Runnable { checkBufferingStalled() }
 
     init {
         binding.danmakuView.showFPS(false)
@@ -172,6 +182,7 @@ class DanmakuControlView : FrameLayout, IGestureComponent {
             VideoView.STATE_BUFFERING -> {
                 if (binding.danmakuView.isPrepared) {
                     pause()
+                    scheduleBufferingWatchdog()
                 }
             }
             // 预加载完成
@@ -248,6 +259,75 @@ class DanmakuControlView : FrameLayout, IGestureComponent {
         return binding.danmakuView.currentTime
     }
 
+    /**
+     * PiP 进入后兜底：若播放器确实在推进、弹幕却仍处于暂停，强制从当前位置重启绘制。
+     * 只处理「视频在播 + 弹幕暂停」这一种不一致，用户主动暂停时 isPlaying=false 不会触发。
+     */
+    fun resumeIfPausedAfterPip(reason: String) {
+        if (!binding.danmakuView.isPrepared || binding.danmakuView.config == null) {
+            return
+        }
+        if (!mControlWrapper.isPlaying) {
+            return
+        }
+        if (!binding.danmakuView.isPaused) {
+            return
+        }
+        restartDrawingAtCurrentPosition(reason)
+    }
+
+    private fun scheduleBufferingWatchdog() {
+        removeCallbacks(bufferingWatchdogRunnable)
+        bufferingWatchdogPosition = mControlWrapper.currentPosition
+        bufferingWatchdogDanmuPosition = binding.danmakuView.currentTime
+        bufferingWatchdogAttempt = 0
+        postDelayed(bufferingWatchdogRunnable, BUFFERING_WATCHDOG_DELAY_MS)
+    }
+
+    /**
+     * 缓冲态会先暂停弹幕，正常由 BUFFERED/PLAYING 恢复。
+     * 但 PiP 切换等场景可能只来一次 BUFFERING，之后不再有恢复回调；
+     * 这里用「视频位置是否真的推进」判断缓冲是否已经结束，避免在真缓冲时误恢复。
+     */
+    private fun checkBufferingStalled() {
+        if (lastPlayState != VideoView.STATE_BUFFERING) return
+        if (!binding.danmakuView.isPrepared || binding.danmakuView.config == null) return
+        if (!mControlWrapper.isPlaying) return
+
+        val videoAdvanced = mControlWrapper.currentPosition - bufferingWatchdogPosition
+        val danmuAdvanced = binding.danmakuView.currentTime - bufferingWatchdogDanmuPosition
+        val danmakuRunning = !binding.danmakuView.isPaused && danmuAdvanced >= 100L
+        if (danmakuRunning) {
+            logD("buffering watchdog: danmaku running, videoAdvanced=$videoAdvanced")
+            return
+        }
+        if (videoAdvanced < BUFFERING_WATCHDOG_MIN_ADVANCE_MS) {
+            if (bufferingWatchdogAttempt < BUFFERING_WATCHDOG_MAX_ATTEMPTS) {
+                bufferingWatchdogAttempt++
+                logD("buffering watchdog: video not advanced yet, retry=$bufferingWatchdogAttempt")
+                postDelayed(bufferingWatchdogRunnable, BUFFERING_WATCHDOG_DELAY_MS)
+            } else {
+                logD("buffering watchdog: give up, videoAdvanced=$videoAdvanced")
+            }
+            return
+        }
+        restartDrawingAtCurrentPosition("buffering-watchdog")
+    }
+
+    private fun restartDrawingAtCurrentPosition(reason: String) {
+        val targetTime = mControlWrapper.currentPosition + PlayerInitializer.Danmu.offsetPosition
+        markSyncTarget(targetTime)
+        if (binding.danmakuView.isPaused) {
+            binding.danmakuView.resume()
+        }
+        logD(
+            "restart[$reason] target=$targetTime" +
+                " paused=${binding.danmakuView.isPaused}" +
+                " lastState=$lastPlayState"
+        )
+        binding.danmakuView.start(targetTime)
+    }
+
     fun resume() {
         binding.danmakuView.resume()
         updateOffsetTime()
@@ -259,6 +339,7 @@ class DanmakuControlView : FrameLayout, IGestureComponent {
     }
 
     fun release() {
+        removeCallbacks(bufferingWatchdogRunnable)
         binding.danmakuView.release()
         mUrl = null
         lastSyncTargetTime = INVALID_VALUE
