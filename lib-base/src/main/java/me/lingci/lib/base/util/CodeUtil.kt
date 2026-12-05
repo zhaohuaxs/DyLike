@@ -11,7 +11,6 @@ import android.graphics.Color
 import android.os.Build
 import android.text.Html
 import android.text.Spanned
-import java.math.BigInteger
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -27,6 +26,16 @@ import kotlin.math.pow
  *   version : 1.0
  */
 object CodeUtil {
+
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
+    /**
+     * MD5 摘要对象按线程复用，避免每次 md5 都走 MessageDigest.getInstance 的
+     * provider 查找与对象分配。MessageDigest 本身不是线程安全的，所以必须 ThreadLocal。
+     */
+    private val MD5_DIGEST = object : ThreadLocal<MessageDigest>() {
+        override fun initialValue(): MessageDigest = MessageDigest.getInstance("MD5")
+    }
 
     /**
      * dp2px
@@ -52,9 +61,24 @@ object CodeUtil {
     }
 
     fun md5(input: String): String {
-        val digest = MessageDigest.getInstance("MD5")
-        digest.update(input.toByteArray())
-        return BigInteger(1, digest.digest()).toString(16)
+        val digest = MD5_DIGEST.get()!!
+        digest.reset()
+        return digestToHex(digest.digest(input.toByteArray(Charsets.UTF_8)))
+    }
+
+    /**
+     * 字节数组转小写十六进制，语义与旧实现 `BigInteger(1, bytes).toString(16)` 完全一致：
+     * 去掉前导 0，全 0 时返回 "0"。拆成 internal 便于做历史 ID 兼容性单测。
+     */
+    internal fun digestToHex(bytes: ByteArray): String {
+        val hex = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val value = bytes[i].toInt() and 0xFF
+            hex[i * 2] = HEX_CHARS[value ushr 4]
+            hex[i * 2 + 1] = HEX_CHARS[value and 0x0F]
+        }
+        val firstNonZero = hex.indexOfFirst { it != '0' }
+        return if (firstNonZero < 0) "0" else String(hex, firstNonZero, hex.size - firstNonZero)
     }
 
     @Suppress("DEPRECATION")
