@@ -1,33 +1,72 @@
 # DyLike
 
-`DyLike` 是一个以 `dy-player` 为主入口的 Android 多模块播放器项目，应用侧名称为 `DyLike`。  
+`DyLike` 是一个 Android 多模块视频播放器，应用入口为 `dy-player`（包名 `me.lingci.dy.player`）。默认使用 Compose 首页，同时保留经典 View/XML 首页作为回退，可在「我的 → 个性化 → 新首页UI」切换。
 
-它既可以作为普通用户使用的 Android 视频播放器，竖屏短视频滑动，横屏长视频弹幕。  
-也可以作为围绕播放器内核、弹幕系统、媒体库与资源库构建的 Android 工程继续开发。  
-当前仓库包含多个应用入口和基础库模块，默认以 `dy-player` 作为主要使用与开发入口。  
+- 当前版本：`0.3.0`（versionCode `30`）
+- 系统要求：Android 7.0（API 24）及以上
+- 正式包架构：`arm64-v8a`
+- 项目主页及下载链接：https://zhaohuaxs.github.io/dy-like.html
+- 反馈群：`811806197`
 
-## 项目简介
+## 功能概览
 
-`dy-player` 的首页采用底部导航结构，围绕三条主流程展开：  
+- **媒体库**：本地/在线媒体库、媒体扫描、搜索与排序、详情页、播放历史、收藏、播放列表
+- **资源库**：本地存储、外置存储、WebDAV、SMB、串流链接
+- **播放**：长视频、竖屏短视频、Exo / MPV 双内核、画中画、后台播放、自动连播、片头片尾偏移
+- **弹幕**：本地弹幕绑定、XML/压缩包弹幕、样式与字体、过滤词、重复弹幕合并、时间偏移
+- **字幕**：外挂字幕加载与字幕样式控制；内嵌字幕和多轨能力取决于播放内核
+- **数据与外观**：备份还原、旧数据迁移、桌面图标切换、主题与动态取色
+- **双 UI**：Compose 首页为默认入口；经典 View/XML 首页可在设置中切回
 
-- `媒体库`：管理本地媒体库、在线媒体库、历史记录、收藏和详情页  
-- `资源库`：浏览本地存储、外部存储、WebDav 和串流链接  
-- `我的`：集中管理播放器、弹幕、备份恢复、图标切换和关于页  
+## 快速开始
 
-普通用户可以把它理解为一个支持本地播放、网络资源浏览、弹幕和字幕能力的 Android 播放器，当前竖屏短视频播放也是重要能力之一。  
-开发者可以把它理解为一个以 `dy-player` 为应用入口，配套 `lib-player`、`lib-dm`、`lib-base` 等模块的多模块播放器工程。  
+```bash
+# 构建正式包（arm64-v8a，R8 混淆）
+./gradlew :dy-player:assembleProdRelease
 
-项目主页及下载链接：https://zhaohuaxs.github.io/dy-like.html  
+# 构建测试包
+./gradlew :dy-player:assembleBetaDebug
+
+# 运行 JVM 单元测试
+./gradlew :dy-player:testProdDebugUnitTest
+```
+
+正式包输出在 `dy-player/build/outputs/apk/prod/release/`，文件名形如 `DyLike-arm64-v8a-v0.3.0-release.apk`。
+
+Release 签名通过环境变量注入，未配置时会回退到 debug 签名，发布前必须确认产物证书：
+
+- `DYL_ANDROID_KEYSTORE`
+- `DYL_ANDROID_KEYSTORE_PASSWORD`
+- `DYL_ANDROID_KEY_ALIAS`
+- `DYL_ANDROID_KEY_PASSWORD`（缺省时复用 store password）
+
+## 工程结构
+
+| 模块 | 职责 |
+|---|---|
+| `dy-player` | 主应用：Compose 导航与页面、经典 View 页面、媒体库/资源库、播放页与设置 |
+| `lib-base` | 基础 UI、存储抽象（本地/WebDAV/SMB）、网络与工具类 |
+| `lib-compose` | Compose 文件选择器 |
+| `lib-player/dkplayer-java` | 播放器抽象层与控制器基础 |
+| `lib-player/player-ui` | 播放器 UI、控制组件、弹幕与字幕视图 |
+| `lib-player/player-exo` | Exo / Media3 播放实现 |
+| `lib-player/player-mpv` | MPV 播放实现与 SMB 本地 HTTP 桥接 |
+| `lib-dm/dm-view` | 弹幕解析、渲染、样式与 ASS 转换 |
+| `lib-common/comm-archive` | 7z / zip / rar 压缩包读取 |
+
+更完整的架构、构建与发布说明见[开发者指南](docs/developer-guide.md)。
 
 ## 文档入口
 
-- [用户指南](docs/user-guide.md)：功能说明、快速开始、内容来源、页面说明和使用状态  
-- [开发者指南](docs/developer-guide.md)：仓库结构、关键入口、模块职责、构建命令和开发注意点  
+- [用户指南](docs/user-guide.md)：安装、页面说明、播放/弹幕/字幕使用与已知问题
+- [开发者指南](docs/developer-guide.md)：模块架构、双 UI 栈、数据层、构建签名与发布流程
 
 ## 界面预览
 
+以下截图来自经典 View/XML 首页；0.3.0 默认进入 Compose 首页，新版截图待补充。
+
 <p align="left">
-<img src="docs/screenshots/Screenshot_home.jpg" alt="首页" width="360" />
+<img src="docs/screenshots/Screenshot_home.jpg" alt="经典首页" width="360" />
 <img src="docs/screenshots/Screenshot_media.jpg" alt="媒体库详情" width="360" />
 <img src="docs/screenshots/Screenshot_source.jpg" alt="资源库" width="360" />
 <img src="docs/screenshots/Screenshot_tool.jpg" alt="设置页" width="360" />
@@ -41,20 +80,14 @@
 <img src="docs/screenshots/Screenshot_dm_font.jpg" alt="弹幕字体" width="540" />
 </p>
 
+## 当前状态与已知问题
 
-## 当前欠缺与后续说明
-
-这些问题不是使用前置条件，但后续开发者接手时需要优先关注：  
-
-- `dy-player` 已有 Room 的实体、DAO、数据库管理代码，但媒体库、资源库、播放设置、弹幕设置和部分播放状态仍大量依赖 `SpUtil` / `SpBase` / `SharedPreferences`，数据层迁移尚未完全收口。  
-- 旧媒体库数据可能存在未绑定具体资源源的兼容提示，继续改媒体库逻辑时需要保留迁移和兼容路径。  
-- `lib-base` 中 `SmbStorage` 仍存在未实现的 TODO，SMB 存储能力不能按完整入口对外描述。  
-- 新手引导、关于页文案和协议展示仍需要继续补齐。  
-- 文档拆分后，更新功能说明时需要同步维护 `README.md`、`docs/user-guide.md` 和 `docs/developer-guide.md`，避免已完成能力继续被标记为待完成。  
-- 后续开发者如果发现新的架构、数据迁移、兼容性或文档问题，请继续补充到本节，便于接手者优先排查。  
-- 反馈群：`811806197`  
+- 0.3.x 暂时保留 Compose 与经典 View 两套 UI：新功能优先进入 Compose，经典首页仅做 bug 修复。
+- 媒体库/资源库/播放设置仍有部分数据保存在 `SharedPreferences`，Room 3 与旧偏好设置并存。
+- SMB 浏览已接入；MPV 内核下 SMB 视频与字幕走本地 HTTP 桥接，Exo 内核下走 Exo 的 SMB 数据源，复杂共享与权限场景仍需回归验证。
+- 已知待处理项包括：亮度/音量/进度滑动手感偶发失效、短视频上半区左右分向手势、本地弹幕绑定细节、压缩包弹幕多轨/密码/退出保存、在线媒体库编辑集数列表缺陷。
+- `targetSdk = 28`，适合 GitHub 侧载分发；如需上架 Google Play，需要单独升级 targetSdk 并调整存储权限模型。
 
 ## 许可证
 
-本项目基于 [MIT License](LICENSE) 开源。  
-
+本项目基于 [MIT License](LICENSE) 开源。
