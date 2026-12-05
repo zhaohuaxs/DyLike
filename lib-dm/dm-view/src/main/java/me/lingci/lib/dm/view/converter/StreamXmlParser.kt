@@ -54,7 +54,7 @@ class StreamXmlParser(private val file: File) {
 
     suspend fun parseXmlStream(): Flow<DanmakuItem> = flow {
         val xml = DanmakuXmlSanitizer.prepare(
-            file.readText(Charsets.UTF_8),
+            DanmakuXmlSanitizer.decode(file.readBytes()),
             XmlConverter.parseMode,
         )
         val factory = XmlPullParserFactory.newInstance()

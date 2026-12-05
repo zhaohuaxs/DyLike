@@ -112,7 +112,7 @@ object XmlMerger {
         }
 
         val xml = DanmakuXmlSanitizer.prepare(
-            file.readText(Charsets.UTF_8),
+            DanmakuXmlSanitizer.decode(file.readBytes()),
             XmlConverter.parseMode,
         )
         StringReader(xml).use { reader ->
@@ -213,7 +213,7 @@ object XmlMerger {
 
         openResult.stream.use { stream ->
             val xml = DanmakuXmlSanitizer.prepare(
-                stream.readBytes().toString(Charsets.UTF_8),
+                DanmakuXmlSanitizer.decode(stream.readBytes()),
                 XmlConverter.parseMode,
             )
             StringReader(xml).use { reader ->

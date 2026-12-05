@@ -66,25 +66,8 @@ object XmlConverter {
             }
             processFromXml(parser, requireComplete)
         } else {
-            fromXmlStr(decodeXml(stream.readBytes()), mode, requireComplete)
+            fromXmlStr(DanmakuXmlSanitizer.decode(stream.readBytes()), mode, requireComplete)
         }
-    }
-
-    private fun decodeXml(bytes: ByteArray): String {
-        val charset = when {
-            bytes.size >= 3 && bytes[0] == 0xEF.toByte() &&
-                bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> StandardCharsets.UTF_8
-            bytes.size >= 2 && bytes[0] == 0xFF.toByte() &&
-                bytes[1] == 0xFE.toByte() -> StandardCharsets.UTF_16LE
-            bytes.size >= 2 && bytes[0] == 0xFE.toByte() &&
-                bytes[1] == 0xFF.toByte() -> StandardCharsets.UTF_16BE
-            bytes.size >= 4 && bytes[0] == 0.toByte() && bytes[1] == '<'.code.toByte() &&
-                bytes[2] == 0.toByte() -> StandardCharsets.UTF_16BE
-            bytes.size >= 4 && bytes[0] == '<'.code.toByte() && bytes[1] == 0.toByte() &&
-                bytes[2] == '?'.code.toByte() -> StandardCharsets.UTF_16LE
-            else -> StandardCharsets.UTF_8
-        }
-        return String(bytes, charset).removePrefix("\uFEFF")
     }
 
     private fun processFromXml(parser: XmlPullParser, failOnError: Boolean): DmData {

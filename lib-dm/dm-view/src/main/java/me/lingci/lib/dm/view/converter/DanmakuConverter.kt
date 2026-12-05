@@ -158,7 +158,7 @@ class DanmakuConverter(private val config: AssConfig) {
     
     private fun parseDocument(xmlFile: String): Element {
         val xml = DanmakuXmlSanitizer.prepare(
-            File(xmlFile).readText(Charsets.UTF_8),
+            DanmakuXmlSanitizer.decode(File(xmlFile).readBytes()),
             XmlConverter.parseMode,
         )
         return DocumentBuilderFactory.newInstance()
