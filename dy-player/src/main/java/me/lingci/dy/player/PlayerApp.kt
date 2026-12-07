@@ -41,7 +41,7 @@ internal class PlayerApp : Application() {
         // 应用级协程作用域：与进程同生命周期，起播时异步写播放队列也用它
         internal val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-        // 启动迁移检查结果（§5.1）：MainActivity 启动时等待此结果决定是否跳迁移页
+        // 启动迁移检查结果（§5.1）：首页 Activity 启动时等待此结果决定是否跳迁移页
         private val migrationNeeded = CompletableDeferred<Boolean>()
 
         /** 等待启动迁移检查完成；返回 true 表示存在旧版数据待迁移 */
@@ -68,7 +68,7 @@ internal class PlayerApp : Application() {
         }
     }
 
-    /** 启动时检查 SP → Room 迁移状态：全新安装直接落 app_meta 标记，旧数据通知 MainActivity 跳迁移页 */
+    /** 启动时检查 SP → Room 迁移状态：全新安装直接落 app_meta 标记，旧数据通知首页跳迁移页 */
     private fun checkMigration() {
         appScope.launch {
             try {

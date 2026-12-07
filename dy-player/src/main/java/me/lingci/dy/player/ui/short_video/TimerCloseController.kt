@@ -4,6 +4,7 @@ import android.os.CountDownTimer
 import androidx.fragment.app.FragmentActivity
 import me.lingci.dy.player.R
 import me.lingci.dy.player.view.ShortVideoControlView
+import java.util.Locale
 
 /**
  * 短视频定时关闭控制器。
@@ -13,29 +14,26 @@ import me.lingci.dy.player.view.ShortVideoControlView
  */
 class TimerCloseController(
     private val activity: FragmentActivity,
-    private val settingsDialog: ShortSettingsDialog,
     private val activeControlView: () -> ShortVideoControlView?,
+    private val onStatusChanged: (String) -> Unit,
     private val closeApp: () -> Unit
 ) {
 
     private var countDownTimer: CountDownTimer? = null
     private var remainingMillis: Long = 0L
-    private var selectedMinutes: Int = 0
+    private var selectedMinutesValue: Int = 0
 
-    /** 显示定时关闭弹窗，并根据用户选择启动或取消倒计时。 */
-    fun showDialog() {
-        val timerDialog = TimerCloseDialog.newInstance(selectedMinutes)
-        timerDialog.onTimerSelected { minutes ->
-            if (minutes > 0) {
-                selectedMinutes = minutes
-                start(minutes)
-            } else {
-                selectedMinutes = 0
-                cancel()
-            }
-        }
-        if (!timerDialog.isAdded) {
-            timerDialog.show(activity.supportFragmentManager, timerDialog.tag)
+    /** 当前选择的分钟数，0 表示未开启；供定时关闭弹窗初始化选中项。 */
+    fun currentMinutes(): Int = selectedMinutesValue
+
+    /** 应用用户选择：0 取消，正数启动新的分钟级倒计时。 */
+    fun select(minutes: Int) {
+        if (minutes > 0) {
+            selectedMinutesValue = minutes
+            start(minutes)
+        } else {
+            selectedMinutesValue = 0
+            cancel()
         }
     }
 
@@ -69,7 +67,7 @@ class TimerCloseController(
 
             override fun onFinish() {
                 remainingMillis = 0
-                selectedMinutes = 0
+                selectedMinutesValue = 0
                 updateDisplay(0)
                 closeApp()
             }
@@ -82,7 +80,7 @@ class TimerCloseController(
         countDownTimer?.cancel()
         countDownTimer = null
         remainingMillis = 0
-        selectedMinutes = 0
+        selectedMinutesValue = 0
         updateDisplay(0)
     }
 
@@ -92,10 +90,10 @@ class TimerCloseController(
         val statusText = if (millisUntilFinished > 0) {
             val min = millisUntilFinished / 60_000
             val sec = (millisUntilFinished / 1000) % 60
-            String.format("%d:%02d", min, sec)
+            String.format(Locale.getDefault(), "%d:%02d", min, sec)
         } else {
             activity.getString(R.string.timer_off)
         }
-        settingsDialog.updateTimerCloseStatus(statusText)
+        onStatusChanged(statusText)
     }
 }

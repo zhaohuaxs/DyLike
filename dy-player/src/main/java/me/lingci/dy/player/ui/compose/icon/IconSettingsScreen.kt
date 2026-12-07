@@ -51,8 +51,7 @@ import me.lingci.lib.base.util.ToastUtil
 /**
  * 路由入口：切换成功后提示并退回上一页。
  *
- * 旧版这里会 `startActivity(MainActivity)` + finish，等于把整个应用外壳重启一遍；
- * 别名切换本身不影响运行中的进程，没必要。
+ * 旧版这里会重启整个应用外壳；别名切换本身不影响运行中的进程，没必要。
  */
 @Composable
 fun IconSettingsRoute(

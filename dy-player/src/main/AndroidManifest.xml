@@ -24,15 +24,6 @@
         android:theme="@style/Theme.App"
         tools:replace="android:theme,android:icon,android:label,android:roundIcon" >
 
-        <activity
-            android:name=".ui.main.MainActivity"
-            android:configChanges="orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:hardwareAccelerated="true"
-            android:theme="@style/Theme.App">
-        </activity>
-
         <activity-alias
             android:name=".DefaultAlias"
             android:enabled="true"
@@ -60,10 +51,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-
-        <activity
-            android:name=".ui.file_browser.FileBrowserActivity"
-            android:configChanges="orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"/>
 
         <activity
             android:name=".ui.short_video.ShortVideoActivity"
@@ -134,51 +121,6 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name=".ui.media_full.MediaFullActivity"
-            android:configChanges = "orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode" />
-
-        <activity
-            android:name=".ui.media_scan.MediaScanActivity"
-            android:configChanges = "orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode" />
-
-        <activity
-            android:name=".ui.media_detail.MediaDetailActivity"
-            android:configChanges = "orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode" />
-
-        <activity
-            android:name=".ui.tool.ToolActivity"
-            android:configChanges = "orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode" />
-
-        <activity
-            android:name=".ui.about.AboutActivity"
-            android:configChanges = "orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-            android:label="@string/title_about"
-            android:exported="false" />
-        <activity
-            android:name=".ui.icon.IconSettingActivity"
-            android:configChanges = "orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-            android:exported="false" />
-        <activity
-            android:name=".ui.danmaku_binding.DanmakuBindingActivity"
-            android:configChanges = "orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-            android:exported="false" />
-
-        <activity
-            android:name=".ui.playlist.PlaylistActivity"
-            android:configChanges = "orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-            android:exported="false" />
-
-        <activity
-            android:name=".ui.history.HistoryActivity"
-            android:configChanges = "orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-            android:exported="false" />
-
-        <activity
-            android:name=".migrate.MigrationActivity"
-            android:configChanges = "orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-            android:exported="false" />
 
         <service
             android:name=".service.PlaybackService"

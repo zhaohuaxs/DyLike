@@ -2,7 +2,6 @@ package me.lingci.dy.player.ui.short_video
 
 import android.content.Intent
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.CoroutineScope
@@ -12,7 +11,6 @@ import kotlinx.coroutines.withContext
 import me.lingci.dy.player.R
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.VideoData
-import me.lingci.dy.player.ui.media_detail.RenameDialog
 import me.lingci.dy.player.room.DatabaseManager
 import me.lingci.dy.player.util.LibraryCompat
 import me.lingci.dy.player.util.ShortTitleFormatter
@@ -23,6 +21,13 @@ import me.lingci.lib.base.storage.IStorage
 import me.lingci.lib.base.util.logD
 import me.lingci.lib.base.util.md5
 import java.io.File
+
+/** 重命名请求：捕获打开弹窗时的位置和主文件名，提交时仍按该位置改名。 */
+data class ShortVideoRenameRequest(
+    val position: Int,
+    val baseName: String,
+    val extension: String
+)
 
 /**
  * 短视频文件操作入口。
@@ -45,33 +50,32 @@ class ShortVideoFileActions(
     private val removeItemById: (String) -> Unit
 ) {
 
-    /** 打开重命名弹窗，并在确认后执行本地或远程存储重命名。 */
-    fun showRenameDialog() {
+    /** 构造重命名弹窗需要的当前文件信息；无法定位当前项时返回 null。 */
+    fun buildRenameRequest(): ShortVideoRenameRequest? {
         val position = currentPosition()
         val videoList = videoList()
-        if (position !in videoList.indices) return
+        if (position !in videoList.indices) return null
         val videoData = videoList[position]
-        val extension = videoData.videoUrl.substringAfterLast(".", "")
-        val renameDialog = RenameDialog()
-        renameDialog.arguments = RenameDialog.buildData(videoData.name)
-        renameDialog.onRenameListener { newName ->
-            renameVideo(position, "${newName}.${extension}")
-        }
-        renameDialog.show(activity.supportFragmentManager, renameDialog.tag)
+        return ShortVideoRenameRequest(
+            position = position,
+            baseName = videoData.name.substringBeforeLast(".", videoData.name),
+            extension = videoData.videoUrl.substringAfterLast(".", "")
+        )
     }
 
-    /** 打开删除确认框，确认后删除当前视频并回调 Activity 移除页面数据。 */
-    fun showDeleteConfirmDialog() {
-        val position = currentPosition()
-        if (position !in videoList().indices) return
-        AlertDialog.Builder(activity)
-            .setTitle(R.string.hint_delete_video)
-            .setMessage(R.string.hint_delete_video_desc)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                deleteVideo(position)
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+    /** 按重命名请求提交新主文件名，扩展名沿用原文件。 */
+    fun rename(request: ShortVideoRenameRequest, newBaseName: String) {
+        val newName = if (request.extension.isBlank()) {
+            newBaseName
+        } else {
+            "$newBaseName.${request.extension}"
+        }
+        renameVideo(request.position, newName)
+    }
+
+    /** 删除确认通过后按打开确认框时的位置执行删除。 */
+    fun deleteAt(position: Int) {
+        deleteVideo(position)
     }
 
     /** 分享当前视频；远程文件会先下载到外部缓存目录再通过 FileProvider 暴露。 */

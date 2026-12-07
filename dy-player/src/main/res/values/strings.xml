@@ -1,7 +1,6 @@
 <resources>
     <string name="app_name">DyLike</string>
     <string name="app_name_debug">DyLike测试</string>
-    <string name="title_home">首页</string>
     <string name="title_media">媒体库</string>
     <string name="title_source">资源库</string>
     <string name="title_mine">我的</string>
@@ -32,28 +31,19 @@
     <string name="theme_nav_labels_desc_on">图标 + 标签，选中项保持展开</string>
     <string name="theme_nav_labels_desc_off">图标为主，选中项显示文字</string>
 
-    <string name="hint_sort">排序</string>
-    <string name="sort_name_asc">文件名正序</string>
-    <string name="sort_name_desc">文件名倒序</string>
-    <string name="sort_modified_asc">修改时间正序</string>
-    <string name="sort_modified_desc">修改时间倒序</string>
     <string name="hint_source_add">添加资源库</string>
     <string name="hint_source_dav_add">添加WebDav资源库</string>
     <string name="hint_source_dav_edit">修改WebDav资源库</string>
     <string name="hint_source_smb_add">添加SMB资源库</string>
     <string name="hint_source_smb_edit">修改SMB资源库</string>
-    <string name="hint_source_dav_action">选择操作</string>
     <string name="hint_dav_site">站点链接</string>
     <string name="hint_dav_site_desc">例：http://localhost:5244/dav，非所有站点都需要/dav</string>
     <string name="hint_dav_name">资源库名称</string>
-    <string name="hint_dav_name_desc">可选，不填默认WebDav资源库</string>
     <string name="hint_dav_username">账号</string>
     <string name="hint_dav_username_desc">不填默认guest，请确认是否有读权限</string>
     <string name="hint_dav_password">密码</string>
     <string name="hint_dav_password_desc">不填默认guest，请确认是否存在</string>
-    <string name="hint_dav_status">连接状态</string>
     <string name="hint_dav_test">测试</string>
-    <string name="hint_smb_name_desc">可选，不填默认SMB资源库</string>
     <string name="default_source_smb_name">SMB资源库</string>
     <string name="hint_smb_server">服务器地址</string>
     <string name="hint_smb_server_desc">例：192.168.1.10，也可填写 smb://192.168.1.10/share</string>
@@ -62,7 +52,6 @@
     <string name="hint_smb_port">端口</string>
     <string name="hint_smb_port_desc">默认445</string>
     <string name="hint_smb_domain">域/工作组</string>
-    <string name="hint_smb_domain_desc">可选，Windows/NAS 登录失败时可填写 WORKGROUP 或设备名</string>
     <string name="hint_smb_username_desc">可选，不填使用匿名访问；Windows 共享可开启 Guest 模式</string>
     <string name="hint_smb_windows_guest">Windows Guest</string>
     <string name="hint_smb_windows_guest_desc">使用 Guest 账号和空密码，适用于已启用访客登录的 Windows 共享</string>
@@ -78,13 +67,7 @@
     <string name="hint_source_action_delete">删除资源库</string>
     <string name="hint_version_message">最新公告</string>
     <string name="hint_version_update">版本更新</string>
-    <string name="hint_version_null">无事发生，没事就想冒个泡</string>
-    <string name="hint_version_ganga">😅</string>
     <string name="hint_play_full">全屏观看</string>
-    <string name="hint_global_option">全局设置</string>
-    <string name="hint_play_option">播放设置</string>
-    <string name="hint_dm_option">弹幕设置</string>
-    <string name="hint_other_option">其他选项</string>
     <string name="hint_long_video_mode">长视频模式</string>
     <string name="hint_long_short_video_desc">长视频支持加载弹幕，短视频支持上下滑动</string>
     <string name="hint_short_random">短视频随机播放</string>
@@ -117,13 +100,8 @@
     <string name="settings_long_video_show_status_info_desc">显示系统时间、电量和网速</string>
     <string name="settings_long_video_show_manual_pip">手动画中画按钮</string>
     <string name="settings_long_video_show_manual_pip_desc">显示手动进入画中画的入口，需系统支持</string>
-    <string name="hint_media_add">添加媒体库</string>
     <string name="hint_media_edit">修改媒体库</string>
-    <string name="hint_media_add_default">从选择文件夹开始</string>
-    <string name="hint_media_name">资源库名称</string>
-    <string name="hint_cover_source">封面来源</string>
     <string name="hint_dm_gradient">白色弹幕开启渐变描边</string>
-    <string name="hint_dm_gradient_desc">长按改变渐变描边比例，当前比例为 %s</string>
     <string name="hint_dm_xml_lenient">弹幕XML容错读取</string>
     <string name="hint_dm_xml_lenient_desc">允许非法字符、如&amp; &lt;；关闭后使用严格解析</string>
     <string name="hint_dm_gradient_text_color">自定义渐变描边保留弹幕颜色</string>
@@ -131,27 +109,10 @@
     <string name="hint_dm_stroke_multiple">渐变描边宽度倍率</string>
     <string name="hint_dm_stroke_multiple_desc">相比单色描边倍率，默认1.20，当前 %s</string>
     <string name="hint_dm_font">弹幕字体自定义</string>
-    <string name="hint_dm_font_desc">长按选择字体，当前字体 %s</string>
     <string name="hint_video_detail">媒体库详情页</string>
     <string name="hint_video_detail_desc">媒体库优先进入详情页，而不是播放页</string>
-    <string name="settings_library_launch_compose_home">新首页UI</string>
-    <string name="settings_library_launch_compose_home_desc">默认开启；关闭后立即切换到经典首页，开启后立即回到 Compose 首页</string>
-    <string name="hint_video_player">长视频切换播放器内核</string>
-    <string name="hint_video_player_desc">默认Media3，打开切换MPV实验内核</string>
-    <string name="hint_short_video_player">短视频切换播放器内核</string>
-    <string name="hint_short_video_player_desc">默认Media3，打开切换MPV实验内核</string>
-    <string name="hint_video_render">视频渲染方式变更</string>
-    <string name="hint_video_render_desc">默认Texture, 切换Surface支持HDR</string>
-    <string name="hint_stream_link">串流链接</string>
-    <string name="hint_stream_link_help">输入可播放的媒体链接，示例 https?://media.mp4|.m3u8</string>
-    <string name="hint_stream_header">串流请求头</string>
-    <string name="hint_stream_header_help">请求头信息，不同项需要换行，请求头示例为 User-Agent: Chrome</string>
     <string name="hint_debug_mode">debug模式</string>
     <string name="hint_debug_mode_desc">开启会记录部分日志，协助排查问题</string>
-    <string name="hint_ratio_value">当前调整值为 %s</string>
-    <string name="hint_online_link">链接列表</string>
-    <string name="hint_online_link_help">输入可播放的媒体列表，示例 #EP 第1话;https?://media.m3u8</string>
-    <string name="hint_media_scan_local">扫描本地媒体</string>
     <string name="hint_scan_no_storage">未找到可扫描的存储目录</string>
     <string name="hint_scan_running">扫描进行中</string>
     <string name="hint_scan_failed">扫描失败</string>
@@ -162,29 +123,15 @@
     <string name="hint_media_link_add">添加在线媒体库</string>
     <string name="hint_media_link_input">导入在线媒体库</string>
     <string name="hint_media_scan">扫描媒体库</string>
-    <string name="menu_switch_layout">切换布局</string>
     <string name="hint_media_delete">删除媒体库</string>
     <string name="hint_media_pin">置顶/取消置顶</string>
     <string name="hint_media_link_delete_item">删除该条媒体？</string>
     <string name="action_clear_all">清除全部</string>
     <string name="title_select_storage">选择存储</string>
-    <string name="hint_media_link_local">在线媒体库文件</string>
-    <string name="hint_media_op_ed_set">片头片尾设置</string>
-    <string name="hint_media_op_ed_offset">片头: %s\n片尾: %s</string>
-    <string name="hint_media_op_offset">片头时长: %s</string>
-    <string name="hint_media_ed_offset">片尾时长: %s</string>
     <string name="hint_dm_merge_show">显示xN最小条数: %s</string>
     <string name="hint_dm_merge_top">xN转顶部最小条数: %s</string>
-    <string name="hint_change_icon">桌面图标切换</string>
-    <string name="hint_change_icon_desc">不是五等分，是二选一</string>
     <string name="hint_data_backup">备份还原</string>
-    <string name="hint_data_backup_desc">备份还原应用数据</string>
-    <string name="hint_lab">实验室</string>
     <string name="hint_lab_desc">开发实验功能，可能影响兼容性</string>
-    <string name="hint_lab_surface_rgba">Surface RGBA_8888</string>
-    <string name="hint_lab_surface_rgba_desc">强制RGBA_8888像素格式，部分机型可能黑屏或闪烁</string>
-    <string name="hint_lab_surface_z_order">Surface Z-Order 提升</string>
-    <string name="hint_lab_surface_z_order_desc">尝试SurfaceView层级提升，排查部分机型无画面问题</string>
     <string name="hint_lab_mpv_special_render">MPV 专用 Render</string>
     <string name="hint_lab_mpv_special_render_desc">专用Render无闪屏，关闭后同步支持Texture</string>
     <string name="hint_lab_mpv_sequential_read">MPV 顺序读优化</string>
@@ -193,10 +140,6 @@
     <string name="hint_lab_mpv_smb_playback_desc">通过本地代理让 MPV 播放 SMB；关闭后 SMB 走 Exo</string>
     <string name="hint_lab_mpv_super_resolution">画质增强</string>
     <string name="hint_lab_mpv_super_resolution_desc">提升视频清晰度，仅 EXO 内核有效</string>
-    <string name="hint_super_resolution_strength_label">锐化强度</string>
-    <string name="hint_super_resolution_strength_range">(0~3)</string>
-    <string name="hint_lab_neural_sr">神经网络超分</string>
-    <string name="hint_lab_neural_sr_desc">实时 AI 超分，画质更好但更耗电（仅 EXO 内核有效）</string>
     <string name="hint_lab_long_video_portrait">长视频竖屏播放</string>
     <string name="hint_lab_long_video_portrait_desc">开启后长视频默认进入竖屏播放</string>
     <string name="hint_lab_auto_play_on_launch">App启动自动播放</string>
@@ -233,7 +176,6 @@
 
     <string name="hint_short_title_strategy">短视频标题策略</string>
     <string name="hint_short_title_strategy_desc">对视频文件名进行换行、提取等处理</string>
-    <string name="hint_short_title_strategy_current">当前：原始显示</string>
     <string name="hint_short_title_strategy_dialog">短视频标题策略设置</string>
     <string name="hint_short_title_strategy_mode">策略模式</string>
     <string name="hint_short_title_strategy_delimiter">分隔符</string>
@@ -242,32 +184,17 @@
     <string name="hint_short_title_strategy_regex_desc">仅「正则首行」模式生效，留空回退为首行提取</string>
     <string name="hint_short_title_strategy_max_lines">最大行数</string>
     <string name="hint_short_title_strategy_preview">预览效果</string>
-    <string name="hint_short_title_strategy_preview_hint">调整参数后实时预览</string>
 
     <string name="action_edit">编辑</string>
-    <string name="action_exit">退出</string>
     <string name="action_goto_update">前往更新</string>
-    <string name="action_select_dir">选择文件夹</string>
-    <string name="action_select_cover">选择封面文件</string>
-    <string name="action_select_confirmed">确认选择</string>
-    <string name="action_reselect">重新选择</string>
-    <string name="action_cover_default">默认</string>
-    <string name="action_cover_local">本地选择</string>
-    <string name="action_cover_auto">自动匹配</string>
-    <string name="action_model_global">全局</string>
-    <string name="action_model_short">短视频</string>
-    <string name="action_model_long">长视频</string>
     <string name="action_more">更多</string>
     <string name="action_rename">重命名</string>
     <string name="action_delete">删除</string>
-    <string name="action_select_all">全选</string>
-    <string name="action_select_invert">反选</string>
     <string name="action_confirmed">确认</string>
     <string name="action_cancel">取消</string>
     <string name="hint_rename">重命名</string>
     <string name="hint_file_name">文件名</string>
     <string name="action_share">分享</string>
-    <string name="hint_rename_video">重命名视频</string>
     <string name="hint_delete_video">确定删除该视频？</string>
     <string name="hint_delete_video_desc">视频文件删除后无法恢复，是否继续</string>
     <string name="hint_delete_media">确定删除该媒体库？</string>
@@ -279,19 +206,14 @@
     <string name="favorite_failed">收藏失败，请重试</string>
 
     <string name="title_playlist">播放列表</string>
-    <string name="hint_playlist_add">新建播放列表</string>
     <string name="hint_playlist_name">播放列表名称</string>
-    <string name="hint_playlist_empty">暂无播放列表，点击右上角创建</string>
     <string name="title_history">播放历史</string>
     <string name="hint_history_empty">暂无播放记录</string>
-    <string name="history_deleted">已删除</string>
     <string name="history_finished">已看完</string>
-    <string name="history_watched_count">已播 %1$d 集</string>
     <string name="hint_history_delete_group">删除该组全部播放记录？</string>
     <string name="hint_history_delete_single">删除该播放记录？</string>
     <string name="menu_history_clear_all">清空播放历史</string>
     <string name="hint_history_clear_all">清空全部播放记录？该操作不可恢复。</string>
-    <string name="hint_history_delete_tip">长按可删除单条记录</string>
     <string name="dialog_delete_title">删除提醒</string>
     <string name="hint_add_to_playlist">添加到播放列表</string>
     <string name="hint_add_to_media">添加到媒体库</string>
@@ -309,15 +231,9 @@
     <string name="hint_playlist_auto_play_cleared">已取消启动自动播放</string>
     <string name="hint_playlist_video_added">已添加到播放列表</string>
     <string name="hint_playlist_video_add_failed">添加到播放列表失败</string>
-    <string name="hint_playlist_video_exists">视频已在播放列表中</string>
-    <string name="hint_playlist_select">选择播放列表</string>
     <string name="hint_playlist_create_new">新建播放列表</string>
-    <string name="action_add_to_playlist">添加到播放列表</string>
-    <string name="hint_remove_from_playlist">移出播放列表</string>
     <string name="hint_remove_from_like">移出喜欢列表</string>
-    <string name="hint_removed_from_playlist">已移出播放列表</string>
     <string name="hint_removed_from_like">已移出喜欢列表</string>
-    <string name="action_playlist_play_mode">播放类型</string>
     <string name="hint_playlist_mode_changed">播放类型已更新</string>
     <string name="hint_playlist_picker_count">将添加 %1$d 个视频</string>
     <string name="hint_playlist_create_desc">新建播放列表并添加 %1$d 个视频</string>
@@ -399,10 +315,8 @@
     <string name="action_retry">重试</string>
 
     <!-- 设置：分组标题与共用文案 -->
-    <string name="settings_group_appearance">外观</string>
     <string name="settings_group_icon">应用图标</string>
     <string name="settings_kernel_title">播放内核</string>
-    <string name="settings_library_title">资源库与显示</string>
     <string name="settings_danmaku_title">弹幕</string>
     <string name="settings_lab_title">实验室</string>
     <string name="settings_lab_note">实验项可能影响兼容性，遇到异常先逐项关掉再反馈；大部分开关在下次开始播放或下次启动时生效。</string>
@@ -431,7 +345,6 @@
     <string name="settings_playback_duration_1000">1s</string>
     <string name="settings_playback_duration_1500">1.5s</string>
     <string name="settings_playback_duration_2000">2s</string>
-    <string name="settings_playback_notification_denied">未授予通知权限，后台播放可能不显示通知</string>
 
     <!-- 设置：播放内核 -->
     <string name="settings_kernel_long_video">长视频内核</string>
@@ -506,9 +419,6 @@
     <string name="action_adjust">调整</string>
 
     <!-- 设置：数据与备份 / 关于 -->
-    <string name="settings_data_section_backup">备份与还原</string>
-    <string name="settings_data_section_migration">数据迁移</string>
-    <string name="settings_about_version">版本</string>
     <string name="settings_about_icon">桌面图标</string>
     <string name="settings_about_icon_desc">切换桌面图标样式</string>
     <string name="settings_about_feedback">反馈与开源</string>
@@ -548,7 +458,6 @@
     <string name="sort_leading_history">共 %1$d 条记录</string>
     <string name="sort_leading_playlists">共 %1$d 个列表</string>
     <string name="sort_leading_likes">共 %1$d 个</string>
-    <string name="likes_leading_count">共 %1$d 项</string>
 
     <!-- 浏览页 -->
     <string name="cd_back">返回</string>
@@ -697,7 +606,6 @@
     <string name="about_version">当前版本 %1$s</string>
     <string name="about_group_feedback">反馈Q群</string>
     <string name="about_group_number">811806197</string>
-    <string name="about_action_join">加入</string>
     <string name="about_license">开源协议</string>
     <string name="about_license_none">暂无</string>
     <string name="about_app_record">App备案号</string>

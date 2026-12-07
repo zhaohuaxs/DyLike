@@ -7,6 +7,7 @@ import android.content.res.Resources
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import androidx.activity.addCallback
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -49,8 +50,10 @@ import me.lingci.dy.player.R
 import me.lingci.dy.player.PlayerApp
 import me.lingci.dy.player.ui.compose.model.MediaUiModel
 import me.lingci.dy.player.entity.MediaLibType
+import me.lingci.dy.player.entity.VersionData
 import me.lingci.dy.player.ui.compose.components.FloatingNavBar
 import me.lingci.dy.player.ui.compose.components.NavBarItem
+import me.lingci.dy.player.ui.compose.components.VersionUpdateDialog
 import me.lingci.dy.player.ui.compose.navigation.AppNavHost
 import me.lingci.dy.player.ui.compose.navigation.Dest
 import me.lingci.dy.player.ui.compose.navigation.TopLevelRoutes
@@ -62,10 +65,8 @@ import me.lingci.dy.player.ui.compose.theme.DyLikeTheme
 import me.lingci.dy.player.ui.compose.theme.ThemeMode
 import me.lingci.dy.player.ui.compose.media_add.MediaLinkAddSheet
 import me.lingci.dy.player.ui.compose.media_add.MediaManagerSheet
-import me.lingci.dy.player.ui.main.MainActivity
 import me.lingci.dy.player.ui.main.checkAppUpdateOnLaunch
 import me.lingci.dy.player.util.AutoPlayOnLaunch
-import me.lingci.dy.player.util.SpUtil
 import kotlinx.coroutines.launch
 
 import me.lingci.lib.compose.fileselect.FileSelectorActivity
@@ -74,16 +75,11 @@ import me.lingci.lib.base.util.ToastUtil
 
 class MainComposeActivity : FragmentActivity() {
 
-    companion object {
-        const val EXTRA_UI_SWITCH = "home_ui_switch"
-    }
-
     private val updateLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {}
 
-    // 与旧版首页 MainActivity(BaseDisplayActivity) 行为一致：固定字体缩放，
-    // 避免系统放大字体时撑破固定尺寸的工具栏与胶囊控件。
+    // 固定字体缩放：避免系统放大字体时撑破固定尺寸的工具栏与胶囊控件。
     override fun attachBaseContext(newBase: Context) {
         val configuration = newBase.resources.configuration
         configuration.fontScale = 1f
@@ -103,10 +99,9 @@ class MainComposeActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!SpUtil(this).launchComposeHome) {
-            openLegacyHome(intent.getBooleanExtra(EXTRA_UI_SWITCH, false))
-            return
-        }
+        // 先注册：导航栈可回退时由 NavHost 的 BackHandler 优先处理，
+        // 只有回到首页根路由时才会落到这里，沿用旧首页「返回到桌面」的行为。
+        initBackPressed()
         enableEdgeToEdge()
         setContent {
             val context = LocalContext.current
@@ -121,6 +116,16 @@ class MainComposeActivity : FragmentActivity() {
             // 不再用 key(...) 重建内容树，导航回退栈与滚动位置得以保留。
             val storageAccess by mediaVm.storageAccess.collectAsStateWithLifecycle()
             var permissionPromptDismissed by rememberSaveable { mutableStateOf(false) }
+            // 更新弹窗数据可跨旋转恢复；冷启动才检查，避免 Activity 重建时重复请求。
+            var versionPrompt by rememberSaveable { mutableStateOf<VersionData?>(null) }
+
+            LaunchedEffect(Unit) {
+                if (savedInstanceState == null) {
+                    checkAppUpdateOnLaunch(this@MainComposeActivity) { versionData ->
+                        versionPrompt = versionData
+                    }
+                }
+            }
 
             // 弹出层只记 id：实体由各自的 ViewModel 按 id 读库，
             // 外壳不再把 MediaData 一路传进 Sheet
@@ -170,6 +175,21 @@ class MainComposeActivity : FragmentActivity() {
                         onGranted = { mediaVm.refreshStorageAccess() },
                         onDismiss = { permissionPromptDismissed = true }
                     )
+                } else {
+                    versionPrompt?.let { version ->
+                        VersionUpdateDialog(
+                            version = version,
+                            onDismiss = { versionPrompt = null },
+                            onConfirm = {
+                                if (version.type != 0 && version.downUrl.isNotBlank()) {
+                                    updateLauncher.launch(
+                                        Intent(Intent.ACTION_VIEW, version.downUrl.toUri())
+                                    )
+                                }
+                                versionPrompt = null
+                            }
+                        )
+                    }
                 }
 
                 ComposeApp(
@@ -182,9 +202,6 @@ class MainComposeActivity : FragmentActivity() {
                     onBrand = appearanceVm::setBrand,
                     onDynamicColor = appearanceVm::setDynamicColor,
                     onNavLabels = appearanceVm::setNavLabels,
-                    onHomeUiChanged = { enabled ->
-                        if (!enabled) openLegacyHome(suppressAutoplay = true)
-                    },
                     onAddLocalMedia = {
                         editingMediaId = null
                         showMediaManagerSheet = true
@@ -262,14 +279,7 @@ class MainComposeActivity : FragmentActivity() {
                 }
             }
         }
-        if (savedInstanceState == null &&
-            !intent.getBooleanExtra(EXTRA_UI_SWITCH, false)
-        ) {
-            checkAppUpdateOnLaunch(this) { versionData ->
-                updateLauncher.launch(
-                    Intent(Intent.ACTION_VIEW, versionData.downUrl.toUri())
-                )
-            }
+        if (savedInstanceState == null) {
             lifecycleScope.launch {
                 if (!PlayerApp.awaitMigrationNeeded()) {
                     AutoPlayOnLaunch.tryTrigger(this@MainComposeActivity, lifecycleScope)
@@ -278,12 +288,22 @@ class MainComposeActivity : FragmentActivity() {
         }
     }
 
-    private fun openLegacyHome(suppressAutoplay: Boolean) {
-        startActivity(Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(EXTRA_UI_SWITCH, suppressAutoplay)
-        })
-        finish()
+    private fun initBackPressed() {
+        onBackPressedDispatcher.addCallback(this) {
+            try {
+                val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (homeIntent.resolveActivity(packageManager) == null) {
+                    finish()
+                    return@addCallback
+                }
+                startActivity(homeIntent)
+            } catch (_: Exception) {
+                finish()
+            }
+        }
     }
 }
 
@@ -385,7 +405,6 @@ private fun ComposeApp(
     onBrand: (BrandHue) -> Unit,
     onDynamicColor: (Boolean) -> Unit,
     onNavLabels: (Boolean) -> Unit,
-    onHomeUiChanged: (Boolean) -> Unit,
     onAddLocalMedia: () -> Unit,
     onAddOnlineMedia: () -> Unit,
     onImportOnlineMedia: () -> Unit,
@@ -434,7 +453,6 @@ private fun ComposeApp(
             onBrand = onBrand,
             onDynamicColor = onDynamicColor,
             onNavLabels = onNavLabels,
-            onHomeUiChanged = onHomeUiChanged,
             onAddLocalMedia = onAddLocalMedia,
             onAddOnlineMedia = onAddOnlineMedia,
             onImportOnlineMedia = onImportOnlineMedia,

@@ -28,7 +28,7 @@ object MigrationChecker {
     const val KEY_DB_CREATED_AT = "db_created_at"
 
     /**
-     * 启动时检查是否需要迁移。返回 true 表示需展示 MigrationActivity；
+     * 启动时检查是否需要迁移。返回 true 表示需展示 Compose 迁移页；
      * 全新安装（6 个 SP JSON 全空）会直接写入完成标记并返回 false。
      */
     suspend fun check(sp: SpUtil): Boolean = withContext(Dispatchers.IO) {

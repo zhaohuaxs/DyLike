@@ -382,7 +382,7 @@ private fun PlaybackSettingsPreview() {
 private fun LibrarySettingsPreview() {
     DyLikeTheme(ThemeMode.Dark, BrandHue.Purple, false) {
         LibrarySettingsContent(
-            state = SettingsState(library = LibrarySettingsState(launchComposeHome = true)),
+            state = SettingsState(library = LibrarySettingsState()),
             onBack = {},
             onLibraryChange = {}
         )

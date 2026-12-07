@@ -147,9 +147,6 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
         if (updated.videoDetailMode != current.videoDetailMode) sp.videoDetailMode = updated.videoDetailMode
         if (updated.coverRatio != current.coverRatio) sp.coverRatio = updated.coverRatio
-        if (updated.launchComposeHome != current.launchComposeHome) {
-            sp.launchComposeHome = updated.launchComposeHome
-        }
 
         update { it.copy(library = updated) }
     }
@@ -333,8 +330,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun readLibrary() = LibrarySettingsState(
         videoDetailMode = sp.videoDetailMode,
-        coverRatio = sp.coverRatio ?: DEFAULT_COVER_RATIO,
-        launchComposeHome = sp.launchComposeHome
+        coverRatio = sp.coverRatio ?: DEFAULT_COVER_RATIO
     )
 
     private fun readKernel() = KernelSettingsState(

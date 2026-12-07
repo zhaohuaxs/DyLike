@@ -95,7 +95,7 @@ object AutoPlayOnLaunch {
         val longVideoMode =
             (spUtil.longVideoMode && media.playMode == 0) || media.playMode == 2
 
-        // 异步加载视频列表（按媒体库类型分发，复用 MediaFragment 的加载方式）
+        // 异步加载视频列表（按媒体库类型分发，复用旧版媒体库页的加载方式）
         val videos = withContext(Dispatchers.IO) {
             runCatching { loadVideosForMedia(context, spUtil, media) }.getOrNull()
         }
@@ -124,7 +124,7 @@ object AutoPlayOnLaunch {
      *
      * 与媒体库路径的区别：播放列表数据来自 playlist/playlist_item 表（Playlist 实体无 items 字段，
      * 需还原为 PLAYLIST 类型的 MediaData 供播放页使用）；调用 [LibraryCompat.syncPlaylistVideos]
-     * 清理 LOCAL_STORAGE 类型但文件不存在的项，与 PlaylistActivity 点击进入详情页的行为对齐。
+     * 清理 LOCAL_STORAGE 类型但文件不存在的项，与旧版播放列表点击进入详情页的行为对齐。
      */
     private suspend fun triggerPlaylist(
         context: Context, spUtil: SpUtil, playlistId: String?
@@ -138,7 +138,7 @@ object AutoPlayOnLaunch {
                 // 条目 → 视频还原（playlist_item.video_id FK → video_data）
                 val videos = DatabaseManager.playlistItemDao.listByPlaylist(pid)
                     .mapNotNull { DatabaseManager.videoDataDao.getById(it.videoId) }
-                // 构建 PLAYLIST 类型 MediaData 供播放页使用（与 PlaylistActivity 入口行为一致）
+                // 构建 PLAYLIST 类型 MediaData 供播放页使用（与旧版播放列表入口行为一致）
                 MediaData(
                     id = playlist.id,
                     title = playlist.title,
@@ -181,7 +181,7 @@ object AutoPlayOnLaunch {
     }
 
     /**
-     * 按媒体库类型加载视频列表，与 MediaFragment.handleMediaLocal/handleMediaRemote 逻辑对齐。
+     * 按媒体库类型加载视频列表，与旧版媒体库页的本地/远程加载逻辑对齐。
      */
     private suspend fun loadVideosForMedia(
         context: Context, spUtil: SpUtil, media: MediaData
@@ -205,7 +205,7 @@ object AutoPlayOnLaunch {
     }
 
     /**
-     * 加载远程媒体库（WebDAV/SMB）的视频列表，与 MediaFragment.loadRemoteVideos 逻辑一致。
+     * 加载远程媒体库（WebDAV/SMB）的视频列表，与旧版远程媒体库加载逻辑一致。
      */
     private suspend fun loadRemoteVideos(spUtil: SpUtil, item: MediaData): List<VideoData> {
         // Room3：源列表改为 source_data DAO 读取

@@ -114,7 +114,6 @@ fun AppNavHost(
     onBrand: (BrandHue) -> Unit = {},
     onDynamicColor: (Boolean) -> Unit = {},
     onNavLabels: (Boolean) -> Unit = {},
-    onHomeUiChanged: (Boolean) -> Unit = {},
     onAddLocalMedia: () -> Unit = {},
     onAddOnlineMedia: () -> Unit = {},
     onImportOnlineMedia: () -> Unit = {},
@@ -314,26 +313,16 @@ fun AppNavHost(
             )
         }
         composable(Dest.Theme) {
-            // 个性化页要改「新首页 UI」开关，状态仍走设置页的同一个 ViewModel（Activity 作用域），
-            // 这样「我的 → 个性化」与「我的 → 媒体库」读到的是同一份值
-            val settingsVm = settingsViewModel()
-            val settingsState by settingsVm.state.collectAsStateWithLifecycle()
             ThemeScreen(
                 mode = themeMode,
                 brand = brand,
                 dynamic = dynamicColor,
                 navLabels = navLabels,
-                launchComposeHome = settingsState.library.launchComposeHome,
                 onBack = { navController.popBackStack() },
                 onMode = onThemeMode,
                 onBrand = onBrand,
                 onDynamic = onDynamicColor,
                 onNavLabels = onNavLabels,
-                onLaunchComposeHome = { on ->
-                    val changed = on != settingsState.library.launchComposeHome
-                    settingsVm.applyLibrary(settingsState.library.copy(launchComposeHome = on))
-                    if (changed) onHomeUiChanged(on)
-                },
                 onIcon = { navController.navigate(Dest.Icon) }
             )
         }

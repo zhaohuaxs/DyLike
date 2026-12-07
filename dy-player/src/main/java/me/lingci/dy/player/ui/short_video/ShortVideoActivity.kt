@@ -15,6 +15,10 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.OnBackPressedCallback
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
@@ -39,6 +43,13 @@ import me.lingci.dy.player.playback.PlaybackSourceResolver
 import me.lingci.dy.player.playback.PlaybackSourceResolver.ResolvedPlaybackSource
 import me.lingci.dy.player.room.DatabaseManager
 import me.lingci.dy.player.room.entity.Favorite
+import me.lingci.dy.player.ui.compose.short_video.ShortVideoCommentRequest
+import me.lingci.dy.player.ui.compose.short_video.ShortVideoDeleteRequest
+import me.lingci.dy.player.ui.compose.short_video.ShortVideoDialogHost
+import me.lingci.dy.player.ui.compose.short_video.ShortVideoDialogState
+import me.lingci.dy.player.ui.compose.theme.BrandHue
+import me.lingci.dy.player.ui.compose.theme.DyLikeTheme
+import me.lingci.dy.player.ui.compose.theme.ThemeMode
 import me.lingci.dy.player.ui.long_video.HistorySource
 import me.lingci.dy.player.ui.long_video.PlayHelper
 import me.lingci.dy.player.util.AppUtil
@@ -68,6 +79,7 @@ import me.lingci.lib.base.util.md5
 import me.lingci.lib.base.util.safeGetParcelable
 import me.lingci.lib.base.util.safeGetParcelableArrayList
 import me.lingci.lib.base.util.ToastUtil
+import me.lingci.lib.dm.view.entity.xml.DmItem
 import me.lingci.lib.player.danmaku.PlayerInitializer
 import me.lingci.lib.player.mpv.smb.SmbHttpBridge
 import me.lingci.lib.player.subtitle.SubtitleCueProvider
@@ -212,10 +224,8 @@ class ShortVideoActivity : BaseActivity() {
     private lateinit var mController: ShortVideoController
     private lateinit var subtitleControlView: SubtitleControlView
     private lateinit var mViewPagerImpl: RecyclerView
-    // 三个设置/评论/更多弹窗统一改为 lazy，避免 onResume 早于异步 initData 完成时
-    private val shortSettingsDialog by lazy { ShortSettingsDialog() }
-    private val shortCommentDialog by lazy { ShortCommentDialog() }
-    private val shortMoreDialog by lazy { ShortMoreDialog() }
+    // 设置/评论/更多/定时关闭/重命名/删除确认统一由 Compose 浮层承载，避免 Fragment 与 XML 两套状态。
+    private var shortVideoDialogState by mutableStateOf(ShortVideoDialogState())
     private var activeShortVideoControlView: ShortVideoControlView? = null
 
     /** 每次起播/重试都有独立身份，异步 URL/token/302 回调不能提交到后来的页面。 */
@@ -338,12 +348,14 @@ class ShortVideoActivity : BaseActivity() {
             updateCommentCount = ::updateCommentCount
         )
     }
-    // 定时关闭同时影响设置弹窗和当前控制条，统一交给 controller 维护剩余时间。
+    // 定时关闭同时影响设置弹窗和当前控制条，状态通过回调同步到 Compose 弹层。
     private val timerCloseController by lazy {
         TimerCloseController(
             activity = this,
-            settingsDialog = shortSettingsDialog,
             activeControlView = { activeShortVideoControlView },
+            onStatusChanged = { status ->
+                shortVideoDialogState = shortVideoDialogState.copy(timerStatusText = status)
+            },
             closeApp = ::closeApp
         )
     }
@@ -384,10 +396,233 @@ class ShortVideoActivity : BaseActivity() {
         hideSysBar()
         mBinding = ActivityShortVideoBinding.inflate(layoutInflater)
         setContentView(mBinding.root)
+        setupComposeDialogs()
         // 播放器视图必须在任何生命周期回调与用户交互回调之前完成构造，
         // 消除异步 initData（KEY_TEMP 路径）未完成时 onPause 等回调访问 mVideoView 的 lateinit 竞态
         ensureVideoViewConstructed()
         init()
+    }
+
+    private fun setupComposeDialogs() {
+        shortVideoDialogState = shortVideoDialogState.copy(
+            timerStatusText = getString(R.string.timer_off)
+        )
+        mBinding.composeOverlay.setViewCompositionStrategy(
+            ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
+        )
+        mBinding.composeOverlay.setContent {
+            DyLikeTheme(ThemeMode.Dark, BrandHue.Purple, false) {
+                ShortVideoDialogHost(
+                    state = shortVideoDialogState,
+                    onSettingsDismiss = {
+                        updateDialogState { it.copy(settingsVisible = false) }
+                    },
+                    onSettingsChanged = ::onShortSettingsChanged,
+                    onTimerClose = ::showTimerCloseDialog,
+                    onMoreDismiss = {
+                        updateDialogState { it.copy(moreVisible = false) }
+                    },
+                    onMoreRename = ::onMoreRename,
+                    onMoreDelete = ::onMoreDelete,
+                    onMoreShare = ::onMoreShare,
+                    onTimerDismiss = {
+                        updateDialogState { it.copy(timerVisible = false) }
+                    },
+                    onTimerSelected = ::onTimerSelected,
+                    onCommentDismiss = {
+                        updateDialogState { it.copy(commentRequest = null) }
+                    },
+                    onCommentSend = ::onCommentSend,
+                    onCommentDelete = ::onCommentDelete,
+                    onRenameDismiss = {
+                        updateDialogState { it.copy(renameRequest = null) }
+                    },
+                    onRenameConfirm = ::onRenameConfirm,
+                    onDeleteDismiss = {
+                        updateDialogState { it.copy(deleteRequest = null) }
+                    },
+                    onDeleteConfirm = ::onDeleteConfirm
+                )
+            }
+        }
+    }
+
+    private fun updateDialogState(transform: (ShortVideoDialogState) -> ShortVideoDialogState) {
+        val next = transform(shortVideoDialogState)
+        shortVideoDialogState = next
+        // Dialog 使用独立 Window；关闭后把 Activity 自己的系统栏状态重新压回沉浸，
+        // 避免输入法或弹窗 Window 退出时把状态栏/导航栏带出来。
+        if (!next.settingsVisible &&
+            !next.timerVisible &&
+            !next.moreVisible &&
+            next.commentRequest == null &&
+            next.renameRequest == null &&
+            next.deleteRequest == null
+        ) {
+            hideSysBar()
+        }
+    }
+
+    /** 长按中间区域：打开短视频设置弹窗。 */
+    private fun showSettingsDialog() {
+        if (mCurPos !in mVideoList.indices) return
+        updateDialogState {
+            it.copy(
+                settingsVisible = true,
+                timerVisible = false,
+                moreVisible = false,
+                commentRequest = null,
+                renameRequest = null,
+                deleteRequest = null,
+                timerSelectedMinutes = timerCloseController.currentMinutes()
+            )
+        }
+    }
+
+    /** 设置开关变化后刷新循环、起播与沉浸状态，替代旧 ShortSettingsDialog 的 onChange。 */
+    private fun onShortSettingsChanged() {
+        if (!::mVideoView.isInitialized || mVideoList.isEmpty()) return
+        mVideoView.setLooping(PlayerInitializer.Player.shortAutoNext.not())
+        mVideoView.start()
+        cancelImmersive()
+        activeShortVideoControlView?.exitImmersive()
+        scheduleImmersive()
+    }
+
+    /** 设置弹窗里点“定时关闭”：先收起设置，再打开定时关闭选择。 */
+    private fun showTimerCloseDialog() {
+        updateDialogState {
+            it.copy(
+                settingsVisible = false,
+                timerVisible = true,
+                timerSelectedMinutes = timerCloseController.currentMinutes()
+            )
+        }
+    }
+
+    private fun onTimerSelected(minutes: Int) {
+        updateDialogState { it.copy(timerVisible = false) }
+        timerCloseController.select(minutes)
+    }
+
+    /** 更多按钮：打开重命名/删除/分享弹窗。 */
+    private fun showMoreDialog() {
+        if (mCurPos !in mVideoList.indices) return
+        updateDialogState {
+            it.copy(
+                moreVisible = true,
+                settingsVisible = false,
+                timerVisible = false,
+                commentRequest = null,
+                renameRequest = null,
+                deleteRequest = null
+            )
+        }
+    }
+
+    private fun onMoreRename() {
+        updateDialogState { it.copy(moreVisible = false) }
+        showRenameDialog()
+    }
+
+    private fun onMoreDelete() {
+        updateDialogState { it.copy(moreVisible = false) }
+        showDeleteConfirmDialog()
+    }
+
+    private fun onMoreShare() {
+        updateDialogState { it.copy(moreVisible = false) }
+        shortVideoFileActions.shareVideo()
+    }
+
+    /** 打开文件名修改弹窗；主文件名交给输入框，扩展名由文件操作层拼回。 */
+    private fun showRenameDialog() {
+        val request = shortVideoFileActions.buildRenameRequest() ?: return
+        updateDialogState {
+            it.copy(renameRequest = request, moreVisible = false)
+        }
+    }
+
+    private fun onRenameConfirm(newBaseName: String) {
+        val request = shortVideoDialogState.renameRequest ?: return
+        updateDialogState { it.copy(renameRequest = null) }
+        shortVideoFileActions.rename(request, newBaseName)
+    }
+
+    /** 打开删除确认弹窗，并捕获当前位置。 */
+    private fun showDeleteConfirmDialog() {
+        if (mCurPos !in mVideoList.indices) return
+        updateDialogState {
+            it.copy(
+                deleteRequest = ShortVideoDeleteRequest(mCurPos),
+                moreVisible = false
+            )
+        }
+    }
+
+    private fun onDeleteConfirm() {
+        val request = shortVideoDialogState.deleteRequest ?: return
+        updateDialogState { it.copy(deleteRequest = null) }
+        shortVideoFileActions.deleteAt(request.position)
+    }
+
+    /** 打开评论弹窗并加载当前视频的评论快照；后续增删由 ShortCommentController 持久化。 */
+    private fun showCommentDialog() {
+        if (mCurPos !in mVideoList.indices) return
+        val videoId = mVideoList[mCurPos].id
+        if (videoId.isBlank()) return
+        val playInfo = shortCommentController.loadPlayInfo(videoId)
+        updateDialogState {
+            it.copy(
+                settingsVisible = false,
+                timerVisible = false,
+                moreVisible = false,
+                renameRequest = null,
+                deleteRequest = null,
+                commentRequest = ShortVideoCommentRequest(
+                    videoId = videoId,
+                    items = playInfo?.comments.orEmpty().toList(),
+                    playInfo = playInfo
+                )
+            )
+        }
+    }
+
+    private fun onCommentSend(text: String) {
+        val request = shortVideoDialogState.commentRequest ?: return
+        val content = text.trim()
+        if (content.isEmpty()) return
+        val item = DmItem(
+            content = content,
+            extend = AppUtil.formatNow("yyyy-MM-dd HH:mm:ss")
+        )
+        val playInfo = shortCommentController.addComment(request.videoId, item, request.playInfo)
+            ?: return
+        updateDialogState {
+            it.copy(
+                commentRequest = request.copy(
+                    items = playInfo.comments.toList(),
+                    playInfo = playInfo
+                )
+            )
+        }
+    }
+
+    private fun onCommentDelete(position: Int) {
+        val request = shortVideoDialogState.commentRequest ?: return
+        val playInfo = shortCommentController.deleteComment(
+            request.videoId,
+            position,
+            request.playInfo
+        ) ?: return
+        updateDialogState {
+            it.copy(
+                commentRequest = request.copy(
+                    items = playInfo.comments.toList(),
+                    playInfo = playInfo
+                )
+            )
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -537,20 +772,6 @@ class ShortVideoActivity : BaseActivity() {
             }
             startPlay(currentIndex)
         }
-        shortSettingsDialog.onChange {
-            mVideoView.setLooping(PlayerInitializer.Player.shortAutoNext.not())
-
-            mVideoView.start()
-            // 沉浸体验:开关变化时重新调度
-            cancelImmersive()
-            activeShortVideoControlView?.exitImmersive()
-            scheduleImmersive()
-        }
-        shortSettingsDialog.onTimerClose {
-            timerCloseController.showDialog()
-        }
-        // 评论弹窗只绑定一次，后续增删逻辑全部在 controller 内完成。
-        shortCommentController.bind(shortCommentDialog)
     }
 
     private fun updateCommentCount(count: Int) {
@@ -806,35 +1027,15 @@ class ShortVideoActivity : BaseActivity() {
             }
 
             override fun onComment() {
-                if (!shortCommentDialog.isAdded) {
-                    shortCommentDialog.arguments = Bundle().apply {
-                        putString(ShortCommentDialog.KEY_VIDEO_ID, mVideoList[mCurPos].id)
-                    }
-                    shortCommentDialog.show(supportFragmentManager, shortCommentDialog.tag)
-                }
+                showCommentDialog()
             }
 
             override fun onMore() {
-                shortSettingsDialog.show(supportFragmentManager, shortSettingsDialog.tag)
+                showSettingsDialog()
             }
 
             override fun onMoreAction() {
-                if (!shortMoreDialog.isAdded) {
-                    shortMoreDialog.setMoreActionListener(object : ShortMoreDialog.OnMoreActionListener {
-                        override fun onRename() {
-                            shortVideoFileActions.showRenameDialog()
-                        }
-
-                        override fun onDelete() {
-                            shortVideoFileActions.showDeleteConfirmDialog()
-                        }
-
-                        override fun onShare() {
-                            shortVideoFileActions.shareVideo()
-                        }
-                    })
-                    shortMoreDialog.show(supportFragmentManager, shortMoreDialog.tag)
-                }
+                showMoreDialog()
             }
 
             override fun playNext() {

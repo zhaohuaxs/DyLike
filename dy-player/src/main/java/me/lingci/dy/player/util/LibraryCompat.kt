@@ -66,17 +66,13 @@ object LibraryCompat {
     }
 
     fun sourceId(source: SourceData): String {
-        return if (source.id.isNotBlank()) {
-            source.id
-        } else {
+        return source.id.ifBlank {
             buildStableSourceId(source)
         }
     }
 
     fun mediaId(media: MediaData, sources: List<SourceData> = emptyList()): String {
-        return if (media.id.isNotBlank()) {
-            media.id
-        } else {
+        return media.id.ifBlank {
             buildStableMediaId(media, sources)
         }
     }

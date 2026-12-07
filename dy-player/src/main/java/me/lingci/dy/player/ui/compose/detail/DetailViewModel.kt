@@ -117,6 +117,8 @@ data class DetailUiState(
     val lastPlayedIndex: Int? = null,
     /** 正在补页以便跳到 [lastPlayedIndex]：按钮据此显示进度并防重复点击 */
     val jumpingToLastPlayed: Boolean = false,
+    /** 正在为快速滑动条补页：与续页 / 上次播放定位互斥，避免两条流程同时改 entries / loadedEnd */
+    val jumpingToIndex: Boolean = false,
     /** 本地媒体库缺少存储权限：空列表不是「没有视频」，而是根本读不到 */
     val needsStoragePermission: Boolean = false,
     /** 同剧全部季（≥2 项时显示季 Tab） */
@@ -371,7 +373,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         val current = _state.value
         if (current.phase != DetailPhase.Content || !current.hasMore || current.refreshing) return
         // 定位跳转正在补页，此时再续页会出现两条流程同时改 entries / loadedEnd
-        if (current.jumpingToLastPlayed) return
+        if (current.jumpingToLastPlayed || current.jumpingToIndex) return
         if (pageJob?.isActive == true) return
         val start = loadedEnd
         val gen = generation
@@ -406,6 +408,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
     fun jumpToLastPlayed() {
         val current = _state.value
         if (current.phase != DetailPhase.Content || current.jumpingToLastPlayed || current.refreshing) return
+        if (current.jumpingToIndex) return
         val target = current.lastPlayedIndex ?: return
         // 目标已经在列表里：直接滚，不用补页
         if (target < loadedEnd) {
@@ -443,6 +446,57 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             Log.d(
                 TAG,
                 "定位上次播放 index=$target 补页=${merged.size - alreadyLoaded} " +
+                    "耗时=${SystemClock.elapsedRealtime() - startedAt}ms"
+            )
+        }
+    }
+
+    /**
+     * 快速滑动条松手后跳到任意下标。
+     *
+     * 与 [jumpToLastPlayed] 同一套补页流程：先把中间缺的页一次性补齐、最后一次推状态，再发滚动事件。
+     * 拖动中连续松手会取消上一次未完成的补页，避免两批解析结果叠加到 entries 上。
+     */
+    fun jumpToIndex(index: Int) {
+        val current = _state.value
+        if (current.phase != DetailPhase.Content || current.refreshing) return
+        val target = index.coerceIn(0, (current.totalCount - 1).coerceAtLeast(0))
+        jumpJob?.cancel()
+        if (target < loadedEnd) {
+            _state.value = current.copy(jumpingToLastPlayed = false, jumpingToIndex = false)
+            _events.trySend(DetailEvent.ScrollToEntry(target))
+            return
+        }
+        val gen = generation
+        val alreadyLoaded = current.entries.size
+        pageJob?.cancel()
+        jumpJob = viewModelScope.launch {
+            _state.value = _state.value.copy(jumpingToLastPlayed = false, jumpingToIndex = true)
+            val startedAt = SystemClock.elapsedRealtime()
+            val merged = _state.value.entries.toMutableList()
+            var end = loadedEnd
+            while (end <= target) {
+                val page = resolvePage(ordered, end, PAGE_SIZE)
+                if (page.isEmpty()) break
+                merged += page
+                end += page.size
+            }
+            if (gen != generation) return@launch
+            loadedEnd = end
+            _state.value = _state.value.copy(
+                entries = merged,
+                hasMore = loadedEnd < ordered.size,
+                jumpingToIndex = false
+            )
+            requestThumbs(
+                ordered,
+                (target - FIRST_PAGE).coerceAtLeast(0),
+                minOf(target + FIRST_PAGE, loadedEnd)
+            )
+            _events.trySend(DetailEvent.ScrollToEntry(target))
+            Log.d(
+                TAG,
+                "快速定位 index=$target 补页=${merged.size - alreadyLoaded} " +
                     "耗时=${SystemClock.elapsedRealtime() - startedAt}ms"
             )
         }

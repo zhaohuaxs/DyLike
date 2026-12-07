@@ -8,6 +8,7 @@ import me.lingci.dy.player.ui.long_video.PlayInfo
 import me.lingci.lib.base.util.AppFile
 import me.lingci.lib.base.util.JsonUtil
 import me.lingci.lib.base.util.logD
+import me.lingci.lib.dm.view.entity.xml.DmItem
 
 /**
  * 短视频评论持久化控制器。
@@ -22,32 +23,54 @@ class ShortCommentController(
     private val updateCommentCount: (Int) -> Unit
 ) {
 
-    /** 绑定评论弹窗回调，并把新增/删除后的结果写回对应视频的播放信息文件。 */
-    fun bind(dialog: ShortCommentDialog) {
-        dialog.onComment { videoId, item, playInfo ->
-            if (videoId.isBlank()) {
-                return@onComment null
+    /** 读取指定视频的播放信息；文件不存在或解析失败时返回 null。 */
+    fun loadPlayInfo(videoId: String): PlayInfo? {
+        if (videoId.isBlank()) return null
+        return try {
+            val file = AppFile(context).buildCustom("info", "${videoId}.json")
+            if (file.exists() && file.canRead()) {
+                JsonUtil.toEntity<PlayInfo>(file.readText())
+            } else {
+                null
             }
-            val playPosition = currentPlayPosition()
-            item.style = "$playPosition"
-            val info = playInfo?.copy(playSeek = playPosition) ?: PlayInfo(playSeek = playPosition)
-            info.comments.add(item)
-            save(videoId, info)
-            updateCommentCount(info.comments.size)
-            info
+        } catch (e: Exception) {
+            logD("loadPlayInfo failed", e.message)
+            null
         }
-        dialog.onDeleteComment { videoId, position, playInfo ->
-            if (videoId.isBlank() || playInfo == null) {
-                return@onDeleteComment null
-            }
-            val info = playInfo.copy(playSeek = currentPlayPosition())
-            if (position in 0 until info.comments.size) {
-                info.comments.removeAt(position)
-            }
-            save(videoId, info)
-            updateCommentCount(info.comments.size)
-            info
+    }
+
+    /** 新增评论并把结果写回对应视频的播放信息文件。 */
+    fun addComment(videoId: String, item: DmItem, playInfo: PlayInfo?): PlayInfo? {
+        if (videoId.isBlank()) {
+            return null
         }
+        val playPosition = currentPlayPosition()
+        item.style = "$playPosition"
+        val info = playInfo?.copy(
+            playSeek = playPosition,
+            comments = playInfo.comments.toMutableList()
+        ) ?: PlayInfo(playSeek = playPosition)
+        info.comments.add(item)
+        save(videoId, info)
+        updateCommentCount(info.comments.size)
+        return info
+    }
+
+    /** 删除指定位置的评论并持久化。 */
+    fun deleteComment(videoId: String, position: Int, playInfo: PlayInfo?): PlayInfo? {
+        if (videoId.isBlank() || playInfo == null) {
+            return null
+        }
+        val info = playInfo.copy(
+            playSeek = currentPlayPosition(),
+            comments = playInfo.comments.toMutableList()
+        )
+        if (position in 0 until info.comments.size) {
+            info.comments.removeAt(position)
+        }
+        save(videoId, info)
+        updateCommentCount(info.comments.size)
+        return info
     }
 
     /** 读取指定视频已保存的评论数量，用于 ViewPager 页面首次绑定时展示角标。 */

@@ -55,6 +55,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -88,6 +89,7 @@ import me.lingci.dy.player.ui.compose.adaptive.WindowWidth
 import me.lingci.dy.player.ui.compose.adaptive.windowWidthClass
 import me.lingci.dy.player.ui.compose.components.AppIconButton
 import me.lingci.dy.player.ui.compose.components.CoverImage
+import me.lingci.dy.player.ui.compose.components.FastScrollbar
 import me.lingci.dy.player.ui.compose.components.SearchField
 import me.lingci.dy.player.ui.compose.components.SortBar
 import me.lingci.dy.player.ui.compose.components.SortOption
@@ -100,6 +102,7 @@ import me.lingci.dy.player.ui.compose.theme.DyLikeType
 import me.lingci.dy.player.ui.compose.theme.LocalDyLikeColors
 import me.lingci.dy.player.ui.compose.theme.ThemeMode
 import me.lingci.dy.player.util.decodeHtmlEntities
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** 距离列表尾部还有这么多项就开始续页，留够 IO 时间，滑动不会看到空白等待。 */
@@ -184,6 +187,7 @@ fun DetailRoute(
         onToggleSortOrder = vm::toggleSortOrder,
         onLoadMore = vm::loadMore,
         onJumpLastPlayed = vm::jumpToLastPlayed,
+        onJumpToIndex = vm::jumpToIndex,
         onSelectSeason = vm::selectSeason,
         onOpenDanmaku = onOpenDanmaku
     )
@@ -272,6 +276,7 @@ fun DetailScreen(
     onToggleSortOrder: () -> Unit = {},
     onLoadMore: () -> Unit = {},
     onJumpLastPlayed: () -> Unit = {},
+    onJumpToIndex: (Int) -> Unit = {},
     onSelectSeason: (String) -> Unit = {},
     onOpenDanmaku: (List<VideoData>, String) -> Unit = { _, _ -> }
 ) {
@@ -286,6 +291,7 @@ fun DetailScreen(
     val headerCountState = rememberUpdatedState(if (twoPane) 0 else EPISODE_HEADER_ITEMS)
     val gridState = rememberLazyStaggeredGridState()
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     var hideText by rememberSaveable { mutableStateOf(true) }
     var opEdDialogOpen by remember { mutableStateOf(false) }
@@ -493,6 +499,24 @@ fun DetailScreen(
                                 .padding(bottom = JUMP_BUTTON_GAP)
                         )
                     }
+                    FastScrollbar(
+                        progress = {
+                            val total = state.totalCount
+                            if (total <= 1) 0f else gridState.firstVisibleItemIndex.toFloat() / (total - 1)
+                        },
+                        totalCount = state.totalCount,
+                        onScrub = { index ->
+                            if (index < entries.size) scope.launch { gridState.scrollToItem(index) }
+                        },
+                        onScrubEnd = onJumpToIndex,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
+                    if (state.jumpingToIndex) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                            color = c.accent
+                        )
+                    }
                 }
             }
         }
@@ -557,6 +581,7 @@ fun DetailScreen(
                             showJumpButton = showJumpButton,
                             onPlay = onPlay,
                             onJumpLastPlayed = onJumpLastPlayed,
+                            onJumpToIndex = onJumpToIndex,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -568,6 +593,7 @@ fun DetailScreen(
                     showJumpButton = showJumpButton,
                     onPlay = onPlay,
                     onJumpLastPlayed = onJumpLastPlayed,
+                    onJumpToIndex = onJumpToIndex,
                     modifier = Modifier.fillMaxSize(),
                     showHeaderItems = true,
                     topBar = {
@@ -617,7 +643,7 @@ fun DetailScreen(
                 )
             }
             // 换季或回前台刷新期间旧列表继续可见，只在顶部显示细进度条，避免整屏闪白
-            if (state.switchingSeason || state.refreshing) {
+            if (state.switchingSeason || state.refreshing || state.jumpingToIndex) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
                     color = c.accent
@@ -685,6 +711,7 @@ private fun EpisodeList(
     showJumpButton: Boolean,
     onPlay: (List<VideoData>, Int, Boolean, String) -> Unit,
     onJumpLastPlayed: () -> Unit,
+    onJumpToIndex: (Int) -> Unit,
     modifier: Modifier = Modifier,
     showHeaderItems: Boolean = false,
     topBar: @Composable () -> Unit = {},
@@ -693,6 +720,9 @@ private fun EpisodeList(
     sortBar: @Composable () -> Unit = {}
 ) {
     val c = LocalDyLikeColors.current
+    val scope = rememberCoroutineScope()
+    // 竖屏时头部条目占掉前几项，滑块进度与拖动下标都要减掉这部分
+    val headerCount = if (showHeaderItems) EPISODE_HEADER_ITEMS else 0
     Box(modifier) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -742,6 +772,26 @@ private fun EpisodeList(
                     .padding(bottom = JUMP_BUTTON_GAP)
             )
         }
+        FastScrollbar(
+            progress = {
+                val total = state.totalCount
+                if (total <= 1) {
+                    0f
+                } else {
+                    (listState.firstVisibleItemIndex - headerCount)
+                        .coerceIn(0, total - 1)
+                        .toFloat() / (total - 1)
+                }
+            },
+            totalCount = state.totalCount,
+            onScrub = { index ->
+                if (index < state.entries.size) {
+                    scope.launch { listState.scrollToItem(index + headerCount) }
+                }
+            },
+            onScrubEnd = onJumpToIndex,
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
     }
 }
 

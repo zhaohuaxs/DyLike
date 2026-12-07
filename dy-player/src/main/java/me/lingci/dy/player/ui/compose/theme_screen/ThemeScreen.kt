@@ -50,13 +50,11 @@ fun ThemeScreen(
     brand: BrandHue,
     dynamic: Boolean,
     navLabels: Boolean,
-    launchComposeHome: Boolean,
     onBack: () -> Unit,
     onMode: (ThemeMode) -> Unit,
     onBrand: (BrandHue) -> Unit,
     onDynamic: (Boolean) -> Unit,
     onNavLabels: (Boolean) -> Unit,
-    onLaunchComposeHome: (Boolean) -> Unit,
     onIcon: () -> Unit
 ) {
     val c = LocalDyLikeColors.current
@@ -130,12 +128,6 @@ fun ThemeScreen(
             },
             navLabels,
             onCheckedChange = onNavLabels
-        )
-        ToggleRow(
-            stringResource(R.string.settings_library_launch_compose_home),
-            stringResource(R.string.settings_library_launch_compose_home_desc),
-            launchComposeHome,
-            onCheckedChange = onLaunchComposeHome
         )
         // 桌面图标属于「外观」而不是「关于」：用户换图标是想换桌面上的样子，不是查版本
         Kicker(

@@ -2,7 +2,6 @@ package me.lingci.dy.player.util
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.database.Cursor
@@ -75,15 +74,6 @@ object AppUtil {
         val pattern = "https?://[-a-zA-Z0-9+&@#/%?=~_|!:,.;]*[-a-zA-Z0-9+&@#/%=~_|]"
         val regex = Regex(pattern)
         return regex.matches(url)
-    }
-
-    fun startWithAnim(activity: Activity, targetActivity: Class<out Activity>) {
-        val intent = Intent(activity, targetActivity)
-        val bundle = ActivityOptions.makeCustomAnimation(
-            activity,
-            R.anim.circular_enter_animation, R.anim.circular_exit_animation
-        ).toBundle()
-        activity.startActivity(intent, bundle)
     }
 
     // 使用共享元素动画

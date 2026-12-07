@@ -39,12 +39,11 @@ data class PlaybackSettingsState(
     val shortTitleMaxLines: Int = 0
 )
 
-/** 媒体库与显示偏好：媒体库详情页、封面比例、新首页 UI 开关；与 [PlaybackSettingsState] 共用同一个 SP 写入入口 */
+/** 媒体库与显示偏好：媒体库详情页、封面比例；与 [PlaybackSettingsState] 共用同一个 SP 写入入口 */
 @Immutable
 data class LibrarySettingsState(
     val videoDetailMode: Boolean = false,
-    val coverRatio: String = "3:4",
-    val launchComposeHome: Boolean = true
+    val coverRatio: String = "3:4"
 )
 
 /** Exo 网络路线：系统默认数据源 vs OkHttp（旧 useOkhttp 布尔开关的语义化表达） */

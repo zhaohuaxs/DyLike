@@ -31,12 +31,4 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
-    <style name="CircularEnterAnimation">
-        <item name="android:activityOpenEnterAnimation">@anim/circular_enter_animation</item>
-    </style>
-
-    <style name="CircularExitAnimation">
-        <item name="android:activityOpenExitAnimation">@anim/circular_exit_animation</item>
-    </style>
-
 </resources>

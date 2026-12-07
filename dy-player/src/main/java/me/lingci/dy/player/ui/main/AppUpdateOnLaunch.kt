@@ -15,7 +15,7 @@ import me.lingci.lib.base.util.Log
 
 fun checkAppUpdateOnLaunch(
     activity: FragmentActivity,
-    onDownload: (VersionData) -> Unit
+    onPrompt: (VersionData) -> Unit
 ) {
     val sp = SpUtil(activity)
     val today = AppUtil.today()
@@ -28,21 +28,17 @@ fun checkAppUpdateOnLaunch(
                 withContext(Dispatchers.Main) {
                     if (activity.isFinishing || activity.isDestroyed) return@withContext
                     val versionCode = CodeUtil.versionCode(activity)
-                    if (versionData.type == 0 && versionCode < versionData.versionCode && sp.isFirst) {
-                        sp.isFirst = false
-                        VersionDialog.newInstance(versionData, null)
-                            .show(activity.supportFragmentManager, "app-version")
-                    }
                     if (versionCode < versionData.versionCode) {
                         val dayStr = sp.dayStr.orEmpty().split("#")
                         val alreadyHandled = dayStr.size > 1 &&
                             (dayStr[0] == today ||
                                 (versionData.type == 0 && dayStr[1] == "${versionData.versionCode}"))
-                        if (!alreadyHandled) {
-                            val dialog = VersionDialog.newInstance(versionData) {
-                                onDownload(versionData)
-                            }
-                            dialog.show(activity.supportFragmentManager, dialog.tag)
+                        // 旧版在这种「首次公告 + 当日未处理」组合下会先后弹两次；
+                        // Compose 侧只保留一个弹窗，首次公告优先。
+                        val firstAnnouncement = versionData.type == 0 && sp.isFirst
+                        if (firstAnnouncement) sp.isFirst = false
+                        if (firstAnnouncement || !alreadyHandled) {
+                            onPrompt(versionData)
                         }
                     }
                     sp.dayStr = "$today#${versionData.versionCode}"

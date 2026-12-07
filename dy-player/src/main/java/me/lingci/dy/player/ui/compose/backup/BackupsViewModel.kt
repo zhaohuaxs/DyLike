@@ -274,7 +274,6 @@ class BackupsViewModel(app: Application) : AndroidViewModel(app) {
         if (data.hasKey("browserSort")) sp.browserSort = data.getInt("browserSort")
         if (data.hasKey("browserShowHide")) sp.browserShowHide = data.getBoolean("browserShowHide")
         if (data.hasKey("newHome")) sp.newHome = data.getBoolean("newHome")
-        if (data.hasKey("launchComposeHome")) sp.launchComposeHome = data.getBoolean("launchComposeHome")
         if (data.hasKey("sortRender")) sp.sortRender = data.getBoolean("sortRender")
         if (data.hasKey("useOkhttp")) sp.useOkhttp = data.getBoolean("useOkhttp")
         if (data.hasKey("autoNext")) sp.autoNext = data.getBoolean("autoNext")
