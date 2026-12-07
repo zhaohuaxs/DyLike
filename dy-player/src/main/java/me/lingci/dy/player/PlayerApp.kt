@@ -55,7 +55,17 @@ internal class PlayerApp : Application() {
         initXmlParser()
         initDkPlayer()
         initCrash()
+        migrateLegacyNeuralSuperResolution()
         checkMigration()
+    }
+
+    /** NCNN 超分已移除：把旧开关的一次性迁移放在启动最前面，后续读取只看 SGSR1 开关。 */
+    private fun migrateLegacyNeuralSuperResolution() {
+        try {
+            SpUtil(this).migrateLegacyNeuralSuperResolution()
+        } catch (e: Exception) {
+            Log.d(TAG, "migrateLegacyNeuralSuperResolution failed: ${e.message}", e)
+        }
     }
 
     /** 启动时检查 SP → Room 迁移状态：全新安装直接落 app_meta 标记，旧数据通知 MainActivity 跳迁移页 */

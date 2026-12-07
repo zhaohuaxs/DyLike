@@ -16,14 +16,13 @@ object DyPlayerCoreRegistry {
         videoView: CustomVideoView,
         core: DyPlayerCore,
         useMpvSpecialRender: Boolean = true,
-        useSuperResolution: Boolean = false,
-        useNeuralSr: Boolean = false
+        useSuperResolution: Boolean = false
     ) {
         when (resolveCore(core)) {
             DyPlayerCore.EXO -> {
                 videoView.setPlayerFactory(CustomExoMediaPlayerFactory.create())
-                // 画质增强（SGSR1）或神经网络超分（NCNN）：任一开启都用 GlRenderView
-                if (useSuperResolution || useNeuralSr) {
+                // 画质增强（SGSR1）开启时用 GlRenderView
+                if (useSuperResolution) {
                     videoView.setRenderViewFactory(GlRenderViewFactory.create())
                 }
             }

@@ -312,10 +312,19 @@ open class SpUtil(context: Context) : SpBase(context) {
     var labSuperResolutionStrength by SPManager.float(1.0f)
 
     /**
-     * 神经网络超分：开启后用 NCNN + Real-ESRGANv3 做实时 AI 超分。
-     * 与 labMpvSuperResolution（SGSR1）互斥。仅 ExoPlayer 内核生效。
+     * 旧 NCNN 神经超分开关的一次性迁移。
+     *
+     * NCNN 超分已移除；曾开启过它的用户此前因为 native 未初始化，实际看到的是 SGSR1 回退画面，
+     * 因此迁移为开启 [labMpvSuperResolution]，再删除旧键。App 启动时调用一次。
      */
-    var labNeuralSuperResolution by SPManager.boolean(false)
+    fun migrateLegacyNeuralSuperResolution() {
+        if (!preferences.contains(KEY_LEGACY_NEURAL_SR)) return
+        val wasOn = preferences.getBoolean(KEY_LEGACY_NEURAL_SR, false)
+        preferences.edit().apply {
+            if (wasOn) putBoolean("labMpvSuperResolution", true)
+            remove(KEY_LEGACY_NEURAL_SR)
+        }.apply()
+    }
 
     // 长视频竖屏播放：开启后长视频默认竖屏，点击旋转按钮可切换横屏全屏
     var labLongVideoPortrait by SPManager.boolean(false)
@@ -357,6 +366,8 @@ open class SpUtil(context: Context) : SpBase(context) {
         private const val KEY_VIDEO_PLAYER_CORE = "videoPlayerCore"
         // Kept only for migration and old backup restore. New runtime reads videoPlayerCore.
         private const val KEY_VIDEO_PLAYER_EXO = "videoPlayerExo"
+        // 已移除的 NCNN 神经超分开关，仅用于一次性迁移。
+        private const val KEY_LEGACY_NEURAL_SR = "labNeuralSuperResolution"
     }
 
 }

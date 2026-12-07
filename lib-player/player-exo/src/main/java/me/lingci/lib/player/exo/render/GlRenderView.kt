@@ -64,11 +64,6 @@ class GlRenderView @JvmOverloads constructor(
 
     override fun attachToPlayer(player: AbstractPlayer) {
         mediaPlayer = player
-        // 读 NCNN 超分开关
-        val useNcnn = try {
-            val sp = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-            sp.getBoolean("labNeuralSuperResolution", false)
-        } catch (_: Throwable) { false }
         // 后台播放恢复复用同一 GLSurfaceView：setRenderer 只能调一次，已设过则跳过。
         // 通过 requestRender 触发 onSurfaceCreated 重建 SurfaceTexture → setSurface。
         if (isRendererSet) {
@@ -88,7 +83,7 @@ class GlRenderView @JvmOverloads constructor(
                     }
                 }
             }
-        }, useNcnn).also {
+        }).also {
             it.bindGlSurfaceView(this)
         }
         setRenderer(videoRenderer)
@@ -159,7 +154,7 @@ class GlRenderView @JvmOverloads constructor(
         val renderer = videoRenderer
         videoRenderer = null
         mediaPlayer = null
-        // 主线程不等待推理。GL 删除提交到 GL 线程；native 等待/释放在独立后台线程。
+        // GL 资源必须在 GL 线程删除；主线程不等待。
         try {
             queueEvent {
                 try {
@@ -172,8 +167,7 @@ class GlRenderView @JvmOverloads constructor(
             }
             requestRender()
         } catch (_: Exception) {
-            // GLSurfaceView 已 detach 时上下文可能已不存在，交给 native 后台收尾。
+            // GLSurfaceView 已 detach 时上下文可能已不存在，无需收尾。
         }
-        renderer?.releaseNativeAsync()
     }
 }

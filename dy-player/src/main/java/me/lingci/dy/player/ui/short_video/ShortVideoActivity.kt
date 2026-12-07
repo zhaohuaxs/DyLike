@@ -896,14 +896,14 @@ class ShortVideoActivity : BaseActivity() {
             if (!spUtil.labMpvSpecialRender) {
                 videoView.setRenderViewFactory(TextureRenderViewFactory.create())
             }
-            DyPlayerCoreRegistry.applyCore(videoView, currentCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution, false)
+            DyPlayerCoreRegistry.applyCore(videoView, currentCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution)
             videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
             return
         }
         if (spUtil.sortRender) {
             applyShortVideoRenderFactoryTo(videoView)
         }
-        DyPlayerCoreRegistry.applyCore(videoView, currentCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution, false)
+        DyPlayerCoreRegistry.applyCore(videoView, currentCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution)
         if (!spUtil.sortRender && !spUtil.labMpvSuperResolution) {
             videoView.setRenderViewFactory(TextureRenderViewFactory.create())
             videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
@@ -920,14 +920,14 @@ class ShortVideoActivity : BaseActivity() {
             if (!spUtil.labMpvSpecialRender) {
                 videoView.setRenderViewFactory(TextureRenderViewFactory.create())
             }
-            DyPlayerCoreRegistry.applyCore(videoView, spUtil.shortDyPlayerCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution, false)
+            DyPlayerCoreRegistry.applyCore(videoView, spUtil.shortDyPlayerCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution)
             videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
             return
         }
         if (spUtil.sortRender) {
             applyShortVideoRenderFactoryTo(videoView)
         }
-        DyPlayerCoreRegistry.applyCore(videoView, spUtil.shortDyPlayerCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution, false)
+        DyPlayerCoreRegistry.applyCore(videoView, spUtil.shortDyPlayerCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution)
         if (!spUtil.sortRender && !spUtil.labMpvSuperResolution) {
             videoView.setRenderViewFactory(TextureRenderViewFactory.create())
             videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
