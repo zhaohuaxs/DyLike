@@ -28,7 +28,15 @@ data class PlaybackSettingsState(
     val audioFadeOutDuration: Int = 1000,
     val shortRandom: Boolean = true,
     /** 短视频页是否锁定竖屏（默认开启，关闭后跟随系统自动旋转） */
-    val shortKeepPortrait: Boolean = true
+    val shortKeepPortrait: Boolean = true,
+    /** 短视频标题策略，取值见 [me.lingci.dy.player.core.ShortTitleStrategy]；0 = 原始显示 */
+    val shortTitleStrategy: Int = 0,
+    /** 标题换行分隔符，单字符；非法时格式化器回退为 "-" */
+    val shortTitleDelimiter: String = "-",
+    /** 首行提取正则，仅「正则首行」策略生效；留空回退为首行提取 */
+    val shortTitleRegex: String = "",
+    /** 标题最大行数，0 = 不限 */
+    val shortTitleMaxLines: Int = 0
 )
 
 /** 媒体库与显示偏好：媒体库详情页、封面比例、新首页 UI 开关；与 [PlaybackSettingsState] 共用同一个 SP 写入入口 */
@@ -82,8 +90,11 @@ data class KernelSettingsState(
     val mpvHwdec: MpvHwdec = MpvHwdec.Auto,
     val mpvSequentialRead: Boolean = true,
     val mpvSpecialRender: Boolean = true,
-    /** 短视频专属：快速滑动时复用 Surface 的渲染管线（旧 sortRender），仅 Exo 生效 */
-    val shortFastRender: Boolean = false,
+    /**
+     * 短视频画面尺寸（旧 sortRender）：开启后竖屏视频居中裁切填满屏幕，
+     * 关闭则保持默认自适应显示；仅 Exo 生效。
+     */
+    val shortCropRender: Boolean = false,
     /**
      * 跳过 TLS 证书校验（自签 / 证书链异常的站点）。
      *
@@ -95,6 +106,8 @@ data class KernelSettingsState(
 
 @Immutable
 data class DanmakuSettingsState(
+    /** 弹幕 XML 容错读取；关闭后使用严格解析（旧页面 dmXmlLenient） */
+    val xmlLenient: Boolean = true,
     val gradient: Boolean = false,
     val gradientRatio: Int = 40,
     val keepTextColor: Boolean = false,

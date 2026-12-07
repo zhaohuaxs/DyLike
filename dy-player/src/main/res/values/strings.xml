@@ -91,6 +91,8 @@
     <string name="hint_short_random_desc">默认随机，竖屏短剧可以关闭此项</string>
     <string name="hint_short_keep_portrait">短视频保持竖屏</string>
     <string name="hint_short_keep_portrait_desc">开启后短视频播放页不随手机方向自动横屏；宽屏视频仍可点全屏按钮手动横屏</string>
+    <string name="settings_playback_short_title_current">当前：%1$s</string>
+    <string name="settings_playback_short_title_max_lines_none">不限</string>
     <string name="hint_auto_next">长视频自动播放下一集</string>
     <string name="hint_auto_next_desc">关闭后将不自动播放下一集</string>
     <string name="hint_loop_list">长视频列表循环播放</string>
@@ -454,13 +456,15 @@
     <string name="settings_kernel_skip_tls_verify">跳过 TLS 证书校验</string>
     <string name="settings_kernel_skip_tls_verify_desc">自签证书、证书链不全的站点可开启；Exo 内核会自动改用 OkHttp 数据源。会失去中间人防护，仅建议在可信网络下临时使用</string>
     <string name="settings_kernel_note">内核与内核选项在下一次开始播放时生效，播放中修改不会热切换。</string>
+    <string name="settings_kernel_sharpen_on_toast">画质增强已开启，重新起播后生效</string>
+    <string name="settings_kernel_sharpen_off_toast">画质增强已关闭，重新起播后生效</string>
     <string name="settings_kernel_target">配置对象</string>
     <string name="settings_kernel_target_desc">长视频与短视频的内核及其专属选项互相独立</string>
-    <string name="settings_kernel_short_render">快速滑动渲染</string>
-    <string name="settings_kernel_short_render_desc">滑动时复用 Surface，帧率更稳；仅 Exo 生效</string>
-    <string name="settings_kernel_short_render_standard">通用</string>
-    <string name="settings_kernel_short_render_fast">快速滑动</string>
-    <string name="settings_kernel_short_mpv_note">短视频使用 MPV 时固定走 Surface 渲染，快速滑动渲染不参与。</string>
+    <string name="settings_kernel_short_render">短视频画面尺寸</string>
+    <string name="settings_kernel_short_render_desc">默认自适应显示；开启后竖屏视频居中裁切填满屏幕，仅 Exo 生效</string>
+    <string name="settings_kernel_short_render_default">自适应</string>
+    <string name="settings_kernel_short_render_crop">居中裁切</string>
+    <string name="settings_kernel_short_mpv_note">短视频使用 MPV 时固定走 Surface 渲染，画面裁切选项不参与。</string>
 
     <!-- 设置：资源库与显示 -->
     <string name="settings_library_cover_ratio">媒体库封面比例</string>

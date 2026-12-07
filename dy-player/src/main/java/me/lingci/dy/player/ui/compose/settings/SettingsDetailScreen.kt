@@ -94,6 +94,7 @@ fun PlaybackSettingsDetail(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var showShortTitleEditor by rememberSaveable { mutableStateOf(false) }
     // 后台播放要发媒体通知，开开关时顺手把 API 33+ 的通知权限要了
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -112,8 +113,30 @@ fun PlaybackSettingsDetail(
                 ) == PackageManager.PERMISSION_GRANTED
                 if (!granted) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-        }
+        },
+        onEditShortTitle = { showShortTitleEditor = true }
     )
+
+    if (showShortTitleEditor) {
+        ShortTitleStrategyDialog(
+            strategy = state.player.shortTitleStrategy,
+            delimiter = state.player.shortTitleDelimiter,
+            regex = state.player.shortTitleRegex,
+            maxLines = state.player.shortTitleMaxLines,
+            onDismiss = { showShortTitleEditor = false },
+            onConfirm = { strategy, delimiter, regex, maxLines ->
+                vm.applyPlayer(
+                    state.player.copy(
+                        shortTitleStrategy = strategy,
+                        shortTitleDelimiter = delimiter,
+                        shortTitleRegex = regex,
+                        shortTitleMaxLines = maxLines
+                    )
+                )
+                showShortTitleEditor = false
+            }
+        )
+    }
 }
 
 @Composable
@@ -122,7 +145,8 @@ fun PlaybackSettingsContent(
     onBack: () -> Unit,
     onPlayerChange: (PlaybackSettingsState) -> Unit,
     onOpenLongVideoControls: () -> Unit,
-    onBackgroundPlayEnabled: () -> Unit
+    onBackgroundPlayEnabled: () -> Unit,
+    onEditShortTitle: () -> Unit
 ) {
     SettingsDetailScaffold(
         title = stringResource(R.string.settings_cat_playback),
@@ -133,7 +157,8 @@ fun PlaybackSettingsContent(
             state = state.player,
             onChange = onPlayerChange,
             onOpenLongVideoControls = onOpenLongVideoControls,
-            onBackgroundPlayEnabled = onBackgroundPlayEnabled
+            onBackgroundPlayEnabled = onBackgroundPlayEnabled,
+            onEditShortTitle = onEditShortTitle
         )
     }
 }
@@ -346,7 +371,8 @@ private fun PlaybackSettingsPreview() {
             onBack = {},
             onPlayerChange = {},
             onOpenLongVideoControls = {},
-            onBackgroundPlayEnabled = {}
+            onBackgroundPlayEnabled = {},
+            onEditShortTitle = {}
         )
     }
 }

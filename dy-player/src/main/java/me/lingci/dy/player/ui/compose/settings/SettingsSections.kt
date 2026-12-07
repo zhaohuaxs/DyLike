@@ -1,5 +1,6 @@
 package me.lingci.dy.player.ui.compose.settings
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -7,8 +8,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -18,14 +27,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.lingci.dy.player.R
 import me.lingci.dy.player.core.DyPlayerCore
+import me.lingci.dy.player.core.ShortTitleStrategy
 import me.lingci.dy.player.ui.compose.components.GroupLabel
 import me.lingci.dy.player.ui.compose.components.Segment
 import me.lingci.dy.player.ui.compose.components.SegmentedRow
@@ -37,6 +49,7 @@ import me.lingci.dy.player.ui.compose.theme.DyLikeTheme
 import me.lingci.dy.player.ui.compose.theme.DyLikeType
 import me.lingci.dy.player.ui.compose.theme.LocalDyLikeColors
 import me.lingci.dy.player.ui.compose.theme.ThemeMode
+import me.lingci.dy.player.util.ShortTitleFormatter
 import java.util.Locale
 
 /**
@@ -55,7 +68,9 @@ fun LazyListScope.playbackSettings(
     onChange: (PlaybackSettingsState) -> Unit,
     onOpenLongVideoControls: () -> Unit,
     /** 打开「后台播放」时请求通知权限（API 33+），否则用户开了也看不到媒体通知 */
-    onBackgroundPlayEnabled: () -> Unit
+    onBackgroundPlayEnabled: () -> Unit,
+    /** 短视频标题策略：参数多且带实时预览，走独立对话框，与旧 ShortTitleStrategyDialog 对齐 */
+    onEditShortTitle: () -> Unit
 ) {
     item {
         ToggleRow(
@@ -78,6 +93,17 @@ fun LazyListScope.playbackSettings(
             stringResource(R.string.hint_short_keep_portrait_desc),
             state.shortKeepPortrait
         ) { onChange(state.copy(shortKeepPortrait = it)) }
+    }
+    item {
+        SettingRow(
+            title = stringResource(R.string.hint_short_title_strategy),
+            summary = stringResource(
+                R.string.settings_playback_short_title_current,
+                ShortTitleStrategy.fromValue(state.shortTitleStrategy).displayName
+            ),
+            value = stringResource(R.string.action_adjust),
+            onClick = onEditShortTitle
+        )
     }
     item { GroupLabel(stringResource(R.string.settings_section_audio)) }
     item {
@@ -349,11 +375,11 @@ fun LazyListScope.kernelSettings(
                     title = stringResource(R.string.settings_kernel_short_render),
                     desc = stringResource(R.string.settings_kernel_short_render_desc),
                     options = listOf(
-                        Segment(false, stringResource(R.string.settings_kernel_short_render_standard)),
-                        Segment(true, stringResource(R.string.settings_kernel_short_render_fast))
+                        Segment(false, stringResource(R.string.settings_kernel_short_render_default)),
+                        Segment(true, stringResource(R.string.settings_kernel_short_render_crop))
                     ),
-                    selected = state.shortFastRender
-                ) { onChange(state.copy(shortFastRender = it)) }
+                    selected = state.shortCropRender
+                ) { onChange(state.copy(shortCropRender = it)) }
             }
         }
         item {
@@ -372,7 +398,8 @@ fun LazyListScope.kernelSettings(
                 desc = stringResource(R.string.settings_kernel_exo_sharpen_strength_desc),
                 value = state.exoSharpenStrength,
                 valueRange = 0f..3f,
-                steps = 5,
+                // 31 个档位 = 0.0/0.1/…/3.0，恢复旧输入框的 0.1 步进（原先 steps=5 只能取 0.5 的倍数）
+                steps = 29,
                 enabled = state.exoSharpen
             ) { onChange(state.copy(exoSharpenStrength = it)) }
         }
@@ -424,6 +451,14 @@ fun LazyListScope.danmakuSettings(
     onEditFilter: () -> Unit,
     onEditMerge: () -> Unit
 ) {
+    item {
+        // 旧弹幕页的第一项：解析模式决定非法字符（& <）是跳过还是报错，属于全局行为
+        ToggleRow(
+            stringResource(R.string.hint_dm_xml_lenient),
+            stringResource(R.string.hint_dm_xml_lenient_desc),
+            state.xmlLenient
+        ) { onChange(state.copy(xmlLenient = it)) }
+    }
     item {
         ToggleRow(
             stringResource(R.string.hint_dm_gradient),
@@ -631,6 +666,180 @@ fun SettingsNoteLine(text: String) {
     )
 }
 
+/** 标题策略预览用的示例文件名：一条带 "-"，一条带 "_"，覆盖两种常见分隔符 */
+private val shortTitlePreviewExamples = listOf(
+    "UP-VLOG-这是一段文字.mp4",
+    "UP_VLOG_这也是一段文字.mp4"
+)
+
+private val shortTitleMaxLinesOptions = listOf(0, 2, 3, 4, 5)
+
+/**
+ * 短视频标题策略：对齐旧 [me.lingci.dy.player.ui.tool.ShortTitleStrategyDialog]。
+ *
+ * 四项参数（策略 / 分隔符 / 首行正则 / 最大行数）必须一起确认，
+ * 因为格式化器是组合生效的——单独改分隔符再改策略会让中间态看起来像坏掉。
+ */
+@Composable
+fun ShortTitleStrategyDialog(
+    strategy: Int,
+    delimiter: String,
+    regex: String,
+    maxLines: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (strategy: Int, delimiter: String, regex: String, maxLines: Int) -> Unit
+) {
+    val c = LocalDyLikeColors.current
+    var strategyValue by rememberSaveable { mutableStateOf(strategy) }
+    var delimiterValue by rememberSaveable { mutableStateOf(delimiter) }
+    var regexValue by rememberSaveable { mutableStateOf(regex) }
+    var maxLinesValue by rememberSaveable { mutableStateOf(maxLines) }
+
+    val currentStrategy = ShortTitleStrategy.fromValue(strategyValue)
+    val previewText = shortTitlePreviewExamples.joinToString("\n") { example ->
+        "• " + ShortTitleFormatter.format(
+            example,
+            currentStrategy,
+            delimiterValue,
+            regexValue,
+            maxLinesValue
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = {
+            Text(stringResource(R.string.hint_short_title_strategy_dialog), color = c.textPrimary)
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    stringResource(R.string.hint_short_title_strategy_desc),
+                    style = DyLikeType.meta,
+                    color = c.textSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+                ShortTitleStrategySelector(
+                    strategy = currentStrategy,
+                    onSelect = { strategyValue = it.value }
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = delimiterValue,
+                    // 格式化器只接受单字符，这里直接截断，避免用户输入多字符后静默回退 "-"
+                    onValueChange = { delimiterValue = it.take(1) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.hint_short_title_strategy_delimiter)) },
+                    supportingText = {
+                        Text(stringResource(R.string.hint_short_title_strategy_delimiter_desc))
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = regexValue,
+                    onValueChange = { regexValue = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = currentStrategy == ShortTitleStrategy.REGEX_FIRST,
+                    label = { Text(stringResource(R.string.hint_short_title_strategy_regex)) },
+                    supportingText = {
+                        Text(stringResource(R.string.hint_short_title_strategy_regex_desc))
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(12.dp))
+                SegmentedRow(
+                    title = stringResource(R.string.hint_short_title_strategy_max_lines),
+                    options = shortTitleMaxLinesOptions.map { value ->
+                        Segment(
+                            value,
+                            if (value == 0) {
+                                stringResource(R.string.settings_playback_short_title_max_lines_none)
+                            } else {
+                                value.toString()
+                            }
+                        )
+                    },
+                    selected = maxLinesValue,
+                    perLine = shortTitleMaxLinesOptions.size
+                ) { maxLinesValue = it }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.hint_short_title_strategy_preview),
+                    style = DyLikeType.meta,
+                    color = c.textSecondary
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    previewText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.textPrimary
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm(strategyValue, delimiterValue, regexValue, maxLinesValue)
+                }
+            ) {
+                Text(stringResource(R.string.action_confirmed))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
+}
+
+/** 策略下拉：4 个选项用按钮组在弹窗里会挤成省略号，这里沿用旧 Spinner 的形态 */
+@Composable
+private fun ShortTitleStrategySelector(
+    strategy: ShortTitleStrategy,
+    onSelect: (ShortTitleStrategy) -> Unit
+) {
+    val c = LocalDyLikeColors.current
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.hint_short_title_strategy_mode),
+            style = MaterialTheme.typography.titleSmall,
+            color = c.textPrimary
+        )
+        Spacer(Modifier.height(6.dp))
+        Box {
+            OutlinedButton(
+                onClick = { expanded = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    strategy.displayName,
+                    modifier = Modifier.weight(1f),
+                    color = c.textPrimary,
+                    textAlign = TextAlign.Start
+                )
+                Icon(Icons.Default.ArrowDropDown, null, tint = c.textSecondary)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                ShortTitleStrategy.entries.forEach { item ->
+                    DropdownMenuItem(
+                        text = { Text(item.displayName) },
+                        onClick = {
+                            onSelect(item)
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** 过滤词表：一行一个词，比旧页面的 chip 输入更适合批量粘贴 */
 @Composable
 fun FilterWordsDialog(
@@ -780,7 +989,8 @@ private fun SettingsSectionsPreview() {
                 state = PlaybackSettingsState(audioFadeEnabled = true),
                 onChange = {},
                 onOpenLongVideoControls = {},
-                onBackgroundPlayEnabled = {}
+                onBackgroundPlayEnabled = {},
+                onEditShortTitle = {}
             )
             item { GroupLabel(stringResource(R.string.settings_kernel_title)) }
             kernelSettings(

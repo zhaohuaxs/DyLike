@@ -3,6 +3,7 @@ package me.lingci.dy.player.ui.compose.settings
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
@@ -15,11 +16,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.lingci.dy.player.R
 import me.lingci.dy.player.core.DyPlayerCore
 import me.lingci.dy.player.migrate.MigrationChecker
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.lib.base.util.AppFile
 import me.lingci.lib.dm.view.common.DmInitializer
+import me.lingci.lib.dm.view.util.XmlConverter
+import me.lingci.lib.dm.view.util.XmlParseMode
+import me.lingci.lib.player.danmaku.PlayerInitializer
 import java.io.File
 
 /**
@@ -41,7 +46,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             library = readLibrary(),
             // 这三项不在 readKernel/readDanmaku 里：它们复用旧 SP 键（sortRender / dmCurrentFont / dmFilter），
             // 在这里补齐，避免为了三个字段去改已经稳定的读取函数
-            kernel = readKernel().copy(shortFastRender = sp.sortRender),
+            kernel = readKernel().copy(shortCropRender = sp.sortRender),
             danmaku = readDanmaku().copy(
                 fontPath = sp.dmCurrentFont.orEmpty(),
                 filterKeywords = parseFilterKeywords(sp.dmFilter.orEmpty())
@@ -114,6 +119,22 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (updated.shortKeepPortrait != current.shortKeepPortrait) {
             sp.shortKeepPortrait = updated.shortKeepPortrait
         }
+        if (updated.shortTitleStrategy != current.shortTitleStrategy ||
+            updated.shortTitleDelimiter != current.shortTitleDelimiter ||
+            updated.shortTitleRegex != current.shortTitleRegex ||
+            updated.shortTitleMaxLines != current.shortTitleMaxLines
+        ) {
+            sp.shortTitleStrategy = updated.shortTitleStrategy
+            sp.shortTitleDelimiter = updated.shortTitleDelimiter
+            sp.shortTitleRegex = updated.shortTitleRegex
+            sp.shortTitleMaxLines = updated.shortTitleMaxLines
+            // 同步运行时缓存：短视频页只在 onCreate 从 SP 同步一次，设置页改完必须立即覆盖，
+            // 否则返回播放页仍按旧策略渲染标题（与旧 PlayerSettingsFragment 一致）
+            PlayerInitializer.Player.shortTitleStrategy = updated.shortTitleStrategy
+            PlayerInitializer.Player.shortTitleDelimiter = updated.shortTitleDelimiter
+            PlayerInitializer.Player.shortTitleRegex = updated.shortTitleRegex
+            PlayerInitializer.Player.shortTitleMaxLines = updated.shortTitleMaxLines
+        }
 
         update { it.copy(player = updated) }
     }
@@ -145,7 +166,20 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             sp.useOkhttp = updated.exoNetwork == ExoNetworkRoute.OkHttp
         }
         if (updated.exoRenderSurface != current.exoRenderSurface) sp.surfaceRender = updated.exoRenderSurface
-        if (updated.exoSharpen != current.exoSharpen) sp.labMpvSuperResolution = updated.exoSharpen
+        if (updated.exoSharpen != current.exoSharpen) {
+            sp.labMpvSuperResolution = updated.exoSharpen
+            // 旧实验室页在此处还发过广播，但接收器看到 SP 已写入会直接 return，
+            // 实际从未生效；重建 render view 需要重播，这里只给用户明确提示。
+            Toast.makeText(
+                getApplication<Application>(),
+                if (updated.exoSharpen) {
+                    R.string.settings_kernel_sharpen_on_toast
+                } else {
+                    R.string.settings_kernel_sharpen_off_toast
+                },
+                Toast.LENGTH_SHORT
+            ).show()
+        }
         if (updated.exoSharpenStrength != current.exoSharpenStrength) {
             sp.labSuperResolutionStrength = updated.exoSharpenStrength
         }
@@ -162,7 +196,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             // 改名会让已经打开的开关失效，而且 MPV 那边是跨模块字符串约定。
             sp.labMpvSkipTlsVerify = updated.skipTlsVerify
         }
-        if (updated.shortFastRender != current.shortFastRender) sp.sortRender = updated.shortFastRender
+        if (updated.shortCropRender != current.shortCropRender) sp.sortRender = updated.shortCropRender
 
         update { it.copy(kernel = updated) }
     }
@@ -174,6 +208,16 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (updated == current) return
 
         if (updated.fontPath != current.fontPath) sp.dmCurrentFont = updated.fontPath
+        if (updated.xmlLenient != current.xmlLenient) {
+            sp.dmXmlLenient = updated.xmlLenient
+            // 解析模式是进程级静态状态，旧页面切换时立即改；这里保持同样行为，
+            // 否则要等下次冷启动才按新开关解析。
+            XmlConverter.parseMode = if (updated.xmlLenient) {
+                XmlParseMode.LENIENT
+            } else {
+                XmlParseMode.STRICT
+            }
+        }
         if (updated.filterKeywords != current.filterKeywords) {
             sp.dmFilter = updated.filterKeywords.joinToString(DmInitializer.FILTER_SEPARATOR)
         }
@@ -280,7 +324,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         audioFadeInDuration = sp.audioFadeInDuration,
         audioFadeOutDuration = sp.audioFadeOutDuration,
         shortRandom = sp.shortRandom,
-        shortKeepPortrait = sp.shortKeepPortrait
+        shortKeepPortrait = sp.shortKeepPortrait,
+        shortTitleStrategy = sp.shortTitleStrategy,
+        shortTitleDelimiter = sp.shortTitleDelimiter ?: "-",
+        shortTitleRegex = sp.shortTitleRegex.orEmpty(),
+        shortTitleMaxLines = sp.shortTitleMaxLines
     )
 
     private fun readLibrary() = LibrarySettingsState(
@@ -304,6 +352,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     private fun readDanmaku() = DanmakuSettingsState(
+        xmlLenient = sp.dmXmlLenient,
         gradient = sp.dmGradientMode,
         gradientRatio = sp.dmGradientRatio,
         keepTextColor = sp.dmGradientWithTextColor,
