@@ -1,12 +1,12 @@
 # DyLike 开发者指南
 
-本文面向继续开发 `DyLike` / `dy-player` 的开发者。当前版本 `0.3.0`（versionCode `30`），默认 Compose 首页，同时保留经典 View/XML 首页。
+本文面向继续开发 `DyLike` / `dy-player` 的开发者。当前版本 `0.3.0`（versionCode `30`），应用入口为 Compose 首页。
 
 ## 仓库结构
 
 ```text
 DyLike/
-├─ dy-player/                  # 主应用：Compose + 经典 View 双入口
+├─ dy-player/                  # 主应用：Compose 首页，旧 View 页面已移除
 ├─ lib-base/                   # 基础 UI、存储抽象、网络与工具
 ├─ lib-compose/                # Compose 文件选择器
 ├─ lib-player/
@@ -34,9 +34,9 @@ dy-player
 └─ lib-dm:dm-view ─────────── lib-base, lib-common:comm-archive
 ```
 
-## 双 UI 栈
+## UI 栈
 
-0.3.x 是 Compose 迁移后的过渡版本，两套首页仍然都可达。
+应用只有 Compose 一个入口，旧 View/XML 页面已全部删除。
 
 ### Compose 入口
 
@@ -49,22 +49,15 @@ dy-player
 
 Compose 页面集中在 `ui/compose/` 下，按 `library`、`sources`、`me`、`settings`、`detail`、`history`、`likes`、`playlist`、`browser`、`scan`、`danmaku_binding`、`theme_screen` 等包拆分。
 
-### 经典 View 入口
+### 旧 View 页面清理结果
 
-- 启动 Activity：`dy-player/src/main/java/me/lingci/dy/player/ui/main/MainActivity.kt`
-- 旧首页三个 Fragment：`MediaFragment`、`SourceFragment`、`SettingFragment`
-- 旧二级页仍保留：`MediaDetailActivity`、`FileBrowserActivity`、`HistoryActivity`、`PlaylistActivity`、`MigrationActivity`、`DanmakuBindingActivity` 等
-
-### 切换逻辑
-
-- `SpUtil.launchComposeHome` 默认 `true`
-- `MainComposeActivity` 在开关为 `false` 时调用 `openLegacyHome()`
-- `MainActivity` 在开关为 `true` 时反向跳回 Compose
-- 开关入口在「我的 → 个性化」的「新首页UI」
-- 备份恢复（`BackupsViewModel`、`BackupSettingsFragment`）可以把该开关恢复为 `false`
-- `PlaybackService` 通知在没有来源 Activity 时仍以 `MainActivity` 兜底
-
-因此旧页面不是死代码，而是受支持的备用 UI。**新功能优先写 Compose；经典首页只做 bug 修复，不做功能扩展。** 删除旧 UI 前必须先下线「新首页UI」开关、处理备份恢复兼容和通知兜底。
+- 旧首页：`MainActivity`、`MediaFragment`、`SourceFragment`、`SettingFragment`、`activity_main`、`mobile_navigation`、旧底部导航菜单已删除
+- 旧二级页：媒体库、扫描、历史、播放列表、文件浏览、资源源、媒体详情/添加、工具设置、关于、图标、迁移、弹幕绑定页面及其专属 Dialog/Adapter/布局已删除，Manifest 不再登记这些 Activity
+- 保留的 View 代码只服务于播放链路与共享能力：`ShortVideoActivity`、`LongVideoActivity`、`MediaHelper`、弹幕绑定数据模型与匹配器
+- 短视频页弹层已迁移到 Compose：`ui/compose/short_video/` 下的 `ShortSettingsSheet`、`TimerCloseSheet`、`ShortCommentSheet`、`ShortMoreSheet`、`ShortVideoFileDialogs`；播放页仍用 View/ViewPager2，`ComposeView` 只做全屏浮层。旧 `ShortSettingsDialog`/`ShortCommentDialog`/`ShortMoreDialog`/`TimerCloseDialog`/`RenameDialog` 及对应布局已删除
+- 版本更新弹窗已迁移到 Compose：`ui/compose/components/VersionUpdateDialog.kt`；`AppUpdateOnLaunch` 只保留检查、节流与触发弹窗的逻辑，旧 `VersionDialog`/`dialog_verison.xml` 已删除
+- `PlaybackService` 通知在没有来源 Activity 时以 `MainComposeActivity` 兜底
+- `SpUtil.launchComposeHome` 已移除；备份恢复会忽略旧数据里的该字段
 
 ## 播放架构
 
@@ -183,7 +176,7 @@ Release 签名从环境变量读取：
 5. 提交并推送 `main`，打 `vX.Y.Z` tag
 6. 创建 GitHub Release，上传 arm64 正式包和 release notes
 7. 更新应用内更新检查使用的 `dy_like_version.json`（versionCode、versionName、下载地址）
-8. 真机覆盖安装上一版，回归 Compose 首页、经典首页、长/短视频、SMB/WebDAV、PiP 与弹幕
+8. 真机覆盖安装上一版，回归 Compose 首页、长/短视频、SMB/WebDAV、PiP 与弹幕
 
 ## 测试与回归重点
 
@@ -204,7 +197,7 @@ Release 签名从环境变量读取：
 
 ## 已知技术债与风险
 
-- **双 UI 重复**：同一能力在 Compose 与经典 View 各有一套实现，修 bug 时容易只改一边；删除旧 UI 需要产品决策
+- **未使用资源**：旧页面删除后仍可能残留少量字符串/图标，继续用 lint 的 `UnusedResources` 清单清理，不要直接靠猜删资源
 - **大文件**：`LongVideoActivity` 约 2300 行、`ShortVideoActivity` 约 1900 行，播放会话、字幕、弹幕、历史逻辑混在 Activity 内，后续可抽 `PlayerSessionHost`
 - **单例并发**：`DatabaseManager` 的 Room 单例只有 `@Volatile`，没有同步保护，首次并发访问可能创建多个数据库实例
 - **质量门禁**：`lint` 配置为 `abortOnError = false`、`checkReleaseBuilds = false`，没有 detekt/ktlint，重复代码与超长方法不会被 CI 拦截
@@ -220,7 +213,7 @@ Release 签名从环境变量读取：
 - 播放器内核与播放稳定性
 - 弹幕、字幕与媒体库体验
 - WebDAV / SMB / 串流接入
-- Compose 页面与双 UI 收敛
+- 未使用资源继续瘦身与 Compose 收敛
 - 文档、截图、测试与问题排查
 
 ## 鸣谢
