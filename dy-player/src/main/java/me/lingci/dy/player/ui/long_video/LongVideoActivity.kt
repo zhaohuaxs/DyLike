@@ -37,6 +37,10 @@ import me.lingci.dy.player.core.PlayRequest
 import me.lingci.dy.player.core.PlayRequestGate
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.VideoData
+import me.lingci.dy.player.playback.BackgroundPlayAction
+import me.lingci.dy.player.playback.BackgroundPlayContext
+import me.lingci.dy.player.playback.BackgroundPlayEvent
+import me.lingci.dy.player.playback.BackgroundPlayStateMachine
 import me.lingci.dy.player.playback.PlaybackSourceResolver
 import me.lingci.dy.player.playback.PlaybackSourceResolver.ResolvedPlaybackSource
 import me.lingci.dy.player.service.PlaybackBinder
@@ -290,6 +294,7 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
     // ===== 后台播放 Service =====
     private var playbackService: PlaybackBinder? = null
     private var isBoundToPlaybackService = false
+    private val backgroundPlayStateMachine = BackgroundPlayStateMachine()
     /**
      * M2 fix: 标记 onStop 已发起后台播放绑定，但 Service 尚未把 player 接走。
      * onStart 取回前台时清掉；tryEnterBackgroundPlay 必须看到此标记才 detach。
@@ -1359,34 +1364,43 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         // F2-5: 回前台时取消尚未提交的后台切集意图，避免新集 PLAYING 时把前台 player detach 出去。
         pendingBgSwitch = false
         // 如果 binder 已连接且 Service 持有 player，直接取回
-        if (playbackService?.isHoldingPlayer == true) {
-            reclaimPlayerFromService()
-            return
-        }
-        // Service 会话在后台被关闭(通知栏关闭)或已无 player：回到前台必须显式重建，避免黑屏。
-        if (needsRestartOnForeground || (isBoundToPlaybackService && !videoView.hasPlayer())) {
-            needsRestartOnForeground = false
-            Log.d(this, "onStart: no player in view, restarting pos=$mCurPos")
-            closeBackgroundSession()
-            if (itemViewModel.getItemSize() > 0) {
-                startPlay(mCurPos, force = true)
+        when (
+            backgroundPlayStateMachine
+                .onEvent(BackgroundPlayEvent.START, backgroundPlayContext())
+                .firstOrNull()
+        ) {
+            BackgroundPlayAction.RECLAIM_PLAYER -> {
+                reclaimPlayerFromService()
+                return
             }
-            return
-        }
-        // F2-2: Activity 被系统回收重建后，Service 可能仍持有 player（孤立会话）。
-        // 主动 bindService 检测 isHoldingPlayer：持有则 reclaim，否则正常起播。
-        if (pendingBgReclaim && !isBoundToPlaybackService && !videoView.hasPlayer()) {
-            val intent = Intent(this, PlaybackService::class.java)
-            intent.putExtra("source_activity", LongVideoActivity::class.java.name)
-            val bound = bindService(intent, playbackServiceConnection, Context.BIND_AUTO_CREATE)
-            if (bound) {
-                isBoundToPlaybackService = true
-            } else {
-                pendingBgReclaim = false
+
+            BackgroundPlayAction.RESTART_PLAYBACK -> {
+                needsRestartOnForeground = false
+                Log.d(this, "onStart: no player in view, restarting pos=$mCurPos")
+                closeBackgroundSession()
                 if (itemViewModel.getItemSize() > 0) {
                     startPlay(mCurPos, force = true)
                 }
+                return
             }
+
+            BackgroundPlayAction.BIND_FOR_RECLAIM -> {
+                // F2-2: Activity 被系统回收重建后，Service 可能仍持有 player（孤立会话）。
+                // 主动 bindService 检测 isHoldingPlayer：持有则 reclaim，否则正常起播。
+                val intent = Intent(this, PlaybackService::class.java)
+                intent.putExtra("source_activity", LongVideoActivity::class.java.name)
+                val bound = bindService(intent, playbackServiceConnection, Context.BIND_AUTO_CREATE)
+                if (bound) {
+                    isBoundToPlaybackService = true
+                } else {
+                    pendingBgReclaim = false
+                    if (itemViewModel.getItemSize() > 0) {
+                        startPlay(mCurPos, force = true)
+                    }
+                }
+            }
+
+            else -> Unit
         }
         // 注:不再用 500ms 延迟 tryReclaim。它在按 Home 进后台时会与 Service 的
         // takePlayer 竞态,错误地把刚交给 Service 的 player 取回,导致后台播放失效。
@@ -1548,7 +1562,11 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         // 弹幕也要保持播放（音频继续），由 onStart 取回 player 时再统一恢复。
         // 用 currentPlayState 判断(与 shouldEnterBackgroundPlay 一致)：
         // player 从后台 Service 取回后内部状态可能与 currentPlayState 不同步。
-        if (!isChangingConfigurations && !userInitiatedExit && shouldEnterBackgroundPlay()) {
+        val pauseActions = backgroundPlayStateMachine.onEvent(
+            BackgroundPlayEvent.PAUSE,
+            backgroundPlayContext()
+        )
+        if (BackgroundPlayAction.SKIP_PAUSE in pauseActions) {
             Log.d(this, "onPause skip pause: pending background play")
             return
         }
@@ -1564,22 +1582,23 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         // 先落前台状态：后台交接提交点依赖它做最后校验（前台绝不 detach）。
         isForeground = false
         android.util.Log.i("BgPlayDebug", "onStop: userExit=$userInitiatedExit changingCfg=$isChangingConfigurations pip=$isInPictureInPictureMode state=${videoView.currentPlayState} hasPlayer=${videoView.hasPlayer()}")
-        // 用户主动退出 → 不进后台
-        if (userInitiatedExit) {
-            userInitiatedExit = false
-            android.util.Log.i("BgPlayDebug", "onStop: user exit, skip background")
-            return
-        }
-        // 旋屏等配置变化 → 不进后台
-        if (isChangingConfigurations) return
-        // 正在 PiP → 不进后台（PiP 期间 Activity 仍可见）
-        if (isInPictureInPictureMode) return
-        // 播放中(含 PREPARING/BUFFERING 的起播意图) → 进入后台播放模式
-        if (shouldEnterBackgroundPlay()) {
-            startPlaybackService()
-        } else if (isBoundToPlaybackService) {
-            // 已不具备后台播放条件(已暂停/无 player)：收尾，避免残留前台通知与孤立绑定
-            closeBackgroundSession()
+        // 用户主动退出 → 不进后台；旋屏、PiP → 不进后台；
+        // 播放中(含 PREPARING/BUFFERING 的起播意图) → 进入后台播放模式。
+        val stopAction = backgroundPlayStateMachine
+            .onEvent(BackgroundPlayEvent.STOP, backgroundPlayContext())
+            .firstOrNull()
+        when (stopAction) {
+            BackgroundPlayAction.ENTER_BACKGROUND -> startPlaybackService()
+            BackgroundPlayAction.CLOSE_SESSION -> {
+                // 已不具备后台播放条件(已暂停/无 player)：收尾，避免残留前台通知与孤立绑定
+                closeBackgroundSession()
+            }
+            else -> {
+                if (userInitiatedExit) {
+                    userInitiatedExit = false
+                    android.util.Log.i("BgPlayDebug", "onStop: user exit, skip background")
+                }
+            }
         }
     }
 
@@ -1590,21 +1609,31 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
      * playWhenReady，所以 PREPARING 只可能来自"正在起播"。把这两种状态纳入后，
      * 离开页面时不会出现"prepare 完成后在后台无通知地出声"（F2-7）。
      */
-    private fun shouldEnterBackgroundPlay(): Boolean {
-        // 后台播放开关关闭 → 不走后台播放
-        if (!spUtil.longVideoBackgroundPlay) {
-            android.util.Log.i("BgPlayDebug", "shouldEnterBackgroundPlay: switch OFF, skip")
-            return false
+    private fun shouldEnterBackgroundPlay(): Boolean = backgroundPlayContext().shouldEnterBackground
+
+    private fun backgroundPlayContext(): BackgroundPlayContext = BackgroundPlayContext(
+        backgroundPlayEnabled = spUtil.longVideoBackgroundPlay,
+        isForeground = isForeground,
+        isChangingConfigurations = isChangingConfigurations,
+        isUserInitiatedExit = userInitiatedExit,
+        isInPictureInPictureMode = isInPictureInPictureMode,
+        hasPlayer = ::videoView.isInitialized && videoView.hasPlayer(),
+        isActivePlayback = isActivePlaybackState(),
+        isBoundToService = isBoundToPlaybackService,
+        serviceHoldingPlayer = playbackService?.isHoldingPlayer == true,
+        needsRestartOnForeground = needsRestartOnForeground,
+        pendingBgReclaim = pendingBgReclaim,
+    )
+
+    private fun isActivePlaybackState(): Boolean {
+        if (!::videoView.isInitialized) return false
+        return when (videoView.currentPlayState) {
+            VideoView.STATE_PLAYING,
+            VideoView.STATE_BUFFERED,
+            VideoView.STATE_PREPARING,
+            VideoView.STATE_BUFFERING -> true
+            else -> false
         }
-        // 用 currentPlayState 判断而非 isPlaying()：player 从后台 Service 取回后，
-        // 内部状态可能与 currentPlayState 不同步(isPlaying 返回 false 但 state 仍是 PLAYING)，
-        // 导致后台播放触发不了。currentPlayState 反映的是用户预期状态。
-        val state = videoView.currentPlayState
-        val active = state == VideoView.STATE_PLAYING
-                || state == VideoView.STATE_BUFFERED
-                || state == VideoView.STATE_PREPARING
-                || state == VideoView.STATE_BUFFERING
-        return videoView.hasPlayer() && active
     }
 
     /** 启动并绑定 PlaybackService。 */
@@ -1709,7 +1738,11 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
      */
     private val skipCallback: (Int) -> Unit = { direction ->
         Log.d(this, "notification skip: direction=$direction")
-        reclaimFromServiceForSwitch(keepService = !isForeground)
+        val keepService = BackgroundPlayAction.KEEP_SERVICE in backgroundPlayStateMachine.onEvent(
+            BackgroundPlayEvent.NOTIFICATION_SKIP,
+            backgroundPlayContext()
+        )
+        reclaimFromServiceForSwitch(keepService = keepService)
         if (direction > 0) onNextPlay() else onPreviousPlay()
     }
 
@@ -2061,13 +2094,21 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
             // - 展开回全屏：Activity 仍可见，这里绝不能 detach，否则画面冻结 + 误显示通知；
             // - 关闭小窗：系统随后会回调 onStop，真正的后台交接交给 onStop 判断。
             // 因此这里只处理"用户明确要求暂停"的分支，不主动启动后台服务。
-            if (!spUtil.longVideoBackgroundPlay) {
-                if (::videoView.isInitialized && videoView.hasPlayer()) {
-                    videoView.pause()
-                    android.util.Log.i("BgPlayDebug", "PiP exit: bg switch off, pause")
+            val pipExitAction = backgroundPlayStateMachine.onEvent(
+                BackgroundPlayEvent.PIP_EXIT,
+                backgroundPlayContext().copy(isInPictureInPictureMode = isInPictureInPictureMode)
+            ).firstOrNull()
+            when (pipExitAction) {
+                BackgroundPlayAction.PAUSE_ON_PIP_EXIT -> {
+                    if (::videoView.isInitialized && videoView.hasPlayer()) {
+                        videoView.pause()
+                        android.util.Log.i("BgPlayDebug", "PiP exit: bg switch off, pause")
+                    }
                 }
-            } else {
-                android.util.Log.i("BgPlayDebug", "PiP exit: defer background decision to onStop")
+                BackgroundPlayAction.DEFER_TO_ON_STOP -> {
+                    android.util.Log.i("BgPlayDebug", "PiP exit: defer background decision to onStop")
+                }
+                else -> Unit
             }
         }
     }

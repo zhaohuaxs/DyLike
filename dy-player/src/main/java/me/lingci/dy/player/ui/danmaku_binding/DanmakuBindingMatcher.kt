@@ -72,14 +72,19 @@ object DanmakuBindingMatcher {
             }
             val seasonMismatch = videoSeason != null && fileSeason != null && videoSeason != fileSeason
             val seasonContextConflict = videoSeasonConflict || fileSeasonConflict
+            val yearConflict = videoParsed.year != null && fileParsed.year != null &&
+                videoParsed.year != fileParsed.year
             val titleScore = titleScore(videoParsed, fileParsed)
             val titleConflict = distinctiveTitleTokens(videoParsed.tokens) !=
                 distinctiveTitleTokens(fileParsed.tokens)
             val titleCompatible = titleCompatible(videoParsed.tokens, fileParsed.tokens)
-            val score = score(episodeSame, seasonMismatch, seasonContextConflict, videoSeason, fileSeason, titleScore)
+            val score = score(
+                episodeSame, seasonMismatch, seasonContextConflict, yearConflict,
+                videoSeason, fileSeason, titleScore
+            )
             val safeEpisodeMatch = !videoParsed.multipleEpisodes && !fileParsed.multipleEpisodes &&
                 episodeSame == true && !seasonMismatch && !seasonContextConflict &&
-                !titleConflict && titleCompatible
+                !yearConflict && !titleConflict && titleCompatible
             val autoBindable = safeEpisodeMatch && titleScore >= 20
             val episodeBindable = safeEpisodeMatch
             Candidate(
@@ -115,6 +120,7 @@ object DanmakuBindingMatcher {
         episodeSame: Boolean?,
         seasonMismatch: Boolean,
         seasonContextConflict: Boolean,
+        yearConflict: Boolean,
         videoSeason: Int?,
         fileSeason: Int?,
         titleScore: Int
@@ -123,9 +129,10 @@ object DanmakuBindingMatcher {
         if (episodeSame != null) {
             score += if (episodeSame) 50 else -40
         }
-        when {
-            seasonMismatch || seasonContextConflict -> score -= 30
-            videoSeason != null && fileSeason != null -> score += 10
+        if (seasonMismatch || seasonContextConflict || yearConflict) {
+            score -= 30
+        } else if (videoSeason != null && fileSeason != null) {
+            score += 10
         }
         return score.coerceAtLeast(0)
     }
@@ -169,6 +176,7 @@ object DanmakuBindingMatcher {
             .trim()
         val episode = extractEpisode(compact)
         val season = extractSeason(compact)
+        val year = yearPattern.find(compact)?.value?.toIntOrNull()
         val titleText = compact
             .replace(chineseEpisodePattern, " ")
             .replace(chineseSeasonPattern, " ")
@@ -192,6 +200,7 @@ object DanmakuBindingMatcher {
             normalized = tokens.joinToString(" "),
             episode = episode,
             season = season,
+            year = year,
             tokens = tokens,
             multipleEpisodes = multipleEpisodes
         )
@@ -242,6 +251,7 @@ object DanmakuBindingMatcher {
         val normalized: String,
         val episode: Int?,
         val season: Int?,
+        val year: Int?,
         val tokens: Set<String>,
         val multipleEpisodes: Boolean
     )

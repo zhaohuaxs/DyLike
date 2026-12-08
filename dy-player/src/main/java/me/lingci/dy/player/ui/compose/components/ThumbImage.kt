@@ -66,7 +66,7 @@ object ThumbCache {
         // 键里必须带 lastModified + length：缩略图会在同一路径上原地重生成（坏图/占位图被换成真封面），
         // 只按路径缓存会让瀑布流一直按旧比例排版，卡片高度和留白都对不上
         val file = File(path)
-        val key = "$path@${file.lastModified()}:${file.length()}"
+        val key = ThumbRatioPolicy.cacheKey(path, file.lastModified(), file.length())
         ratios.get(key)?.let { return it }
         val bounds = try {
             BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -74,12 +74,9 @@ object ThumbCache {
         } catch (t: Throwable) {
             return fallback
         }
-        val w = bounds.outWidth
-        val h = bounds.outHeight
         // 读不到（文件缺失 / 还没生成）时返回兜底但**不写缓存**：这一趟的兜底只代表
         // 「此刻没图」，钉进缓存后缩略图补好了也不会再更新
-        if (w <= 0 || h <= 0) return fallback
-        val ratio = (w.toFloat() / h).coerceIn(0.4f, 3f)
+        val ratio = ThumbRatioPolicy.ratioFor(bounds.outWidth, bounds.outHeight) ?: return fallback
         ratios.put(key, ratio)
         return ratio
     }

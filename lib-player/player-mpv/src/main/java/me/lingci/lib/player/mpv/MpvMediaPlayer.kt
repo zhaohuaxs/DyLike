@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.lingci.lib.base.util.Log
 import me.lingci.lib.base.util.logD
+import me.lingci.lib.player.mpv.smb.ExternalTrackBridgeRegistry
 import me.lingci.lib.player.mpv.smb.SmbExternalTrackSource
 import me.lingci.lib.player.mpv.smb.SmbHttpBridge
 import me.lingci.lib.player.mpv.track.MpvMediaInfoProvider
@@ -86,7 +87,7 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
     private var pendingHeaders: Map<String, String>? = null
     private var activeBridgeStreamId: String? = null
     private var pendingBridgeStreamId: String? = null
-    private val externalBridgeStreams = mutableMapOf<String, String>()
+    private val externalBridgeStreams = ExternalTrackBridgeRegistry()
     /**
      * 播放源代次：每次 setDataSource 递增，用于丢弃切源后才完成的外部轨道异步注册。
      * MPV 实例会在切集时复用，迟到的 sub-add 会直接挂到新视频上。
@@ -659,7 +660,7 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
         } else {
             request.uri.toString()
         }
-        externalSource?.let { externalBridgeStreams[it.url] = it.streamId }
+        externalSource?.let { externalBridgeStreams.track(it.url, it.streamId) }
         val flags = if (request.selectAfterAdd) "select" else "auto"
         val success = when (request.type) {
             MediaTrackType.AUDIO -> trackManager.addExternalAudio(mpv, path, flags, request.title, request.language)
@@ -926,16 +927,12 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
     }
 
     private fun releaseExternalBridgeStream(path: String?) {
-        val streamId = path?.let(externalBridgeStreams::remove) ?: return
-        releaseBridgeStream(streamId)
+        externalBridgeStreams.releasePath(path)
     }
 
     private fun releaseExternalBridgeStreams() {
-        if (externalBridgeStreams.isEmpty()) return
-        val count = externalBridgeStreams.size
-        externalBridgeStreams.values.forEach(::releaseBridgeStream)
-        externalBridgeStreams.clear()
-        L.d("SMB_BRIDGE release external tracks=$count")
+        val count = externalBridgeStreams.releaseAll()
+        if (count > 0) L.d("SMB_BRIDGE release external tracks=$count")
     }
 
     private fun releaseBridgeSources() {

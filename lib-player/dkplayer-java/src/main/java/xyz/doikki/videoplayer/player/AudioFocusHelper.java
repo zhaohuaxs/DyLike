@@ -8,6 +8,7 @@ import android.os.Looper;
 import androidx.annotation.NonNull;
 
 import java.lang.ref.WeakReference;
+import java.util.List;
 
 /**
  * 音频焦点改变监听
@@ -20,8 +21,7 @@ final class AudioFocusHelper implements AudioManager.OnAudioFocusChangeListener 
 
     private final AudioManager mAudioManager;
 
-    private boolean mStartRequested = false;
-    private boolean mPausedForLoss = false;
+    private final AudioFocusRecoveryPolicy mPolicy = new AudioFocusRecoveryPolicy();
     private int mCurrentFocus = 0;
 
     AudioFocusHelper(@NonNull BaseVideoView videoView) {
@@ -52,34 +52,33 @@ final class AudioFocusHelper implements AudioManager.OnAudioFocusChangeListener 
         if (videoView == null) {
             return;
         }
-        switch (focusChange) {
-            case AudioManager.AUDIOFOCUS_GAIN://获得焦点
-            case AudioManager.AUDIOFOCUS_GAIN_TRANSIENT://暂时获得焦点
-                if (mStartRequested || mPausedForLoss) {
+        AudioFocusEvent event = AudioFocusEvent.fromAndroid(focusChange);
+        if (event == null) {
+            return;
+        }
+        List<AudioFocusAction> actions = mPolicy.onFocusChange(event, videoView.isPlaying());
+        for (AudioFocusAction action : actions) {
+            switch (action) {
+                case RESUME:
                     videoView.start();
-                    mStartRequested = false;
-                    mPausedForLoss = false;
-                }
-                if (!videoView.isMute())//恢复音量
-                    videoView.setVolume(1.0f, 1.0f);
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS://焦点永久丢失：abandon 焦点，不自动续播
-                if (videoView.isPlaying()) {
-                    mPausedForLoss = false;
+                    break;
+                case PAUSE:
                     videoView.pause();
-                }
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT://焦点暂时丢失：保留焦点注册，GAIN 时自动续播
-                if (videoView.isPlaying()) {
+                    break;
+                case PAUSE_FOR_TRANSIENT:
                     videoView.pauseForTransientFocusLoss();
-                    mPausedForLoss = true;
-                }
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK://此时需降低音量
-                if (videoView.isPlaying() && !videoView.isMute()) {
-                    videoView.setVolume(0.1f, 0.1f);
-                }
-                break;
+                    break;
+                case DUCK:
+                    if (!videoView.isMute()) {
+                        videoView.setVolume(0.1f, 0.1f);
+                    }
+                    break;
+                case RESTORE_VOLUME:
+                    if (!videoView.isMute()) {
+                        videoView.setVolume(1.0f, 1.0f);
+                    }
+                    break;
+            }
         }
     }
 
@@ -90,7 +89,7 @@ final class AudioFocusHelper implements AudioManager.OnAudioFocusChangeListener 
      * {@link #onAudioFocusChange(int)} so playback can resume after the interruption.
      */
     boolean requestFocus() {
-        if (mCurrentFocus == AudioManager.AUDIOFOCUS_GAIN && !mPausedForLoss) {
+        if (!mPolicy.needsRequest()) {
             return true;
         }
 
@@ -99,18 +98,15 @@ final class AudioFocusHelper implements AudioManager.OnAudioFocusChangeListener 
         }
 
         int status = mAudioManager.requestAudioFocus(this, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-        if (AudioManager.AUDIOFOCUS_REQUEST_GRANTED == status) {
+        boolean granted = AudioManager.AUDIOFOCUS_REQUEST_GRANTED == status;
+        if (granted) {
             mCurrentFocus = AudioManager.AUDIOFOCUS_GAIN;
-            mPausedForLoss = false;
-            return true;
         }
-
-        mStartRequested = true;
-        return false;
+        return mPolicy.onFocusRequestResult(granted);
     }
 
     boolean hasFocus() {
-        return mCurrentFocus == AudioManager.AUDIOFOCUS_GAIN;
+        return mPolicy.hasFocus();
     }
 
     /**
@@ -118,8 +114,7 @@ final class AudioFocusHelper implements AudioManager.OnAudioFocusChangeListener 
      * request focus again; otherwise LOSS would permanently disable foreground playback.
      */
     void abandonFocus() {
-        mStartRequested = false;
-        mPausedForLoss = false;
+        mPolicy.abandon();
         mCurrentFocus = AudioManager.AUDIOFOCUS_NONE;
         if (mAudioManager != null) {
             mAudioManager.abandonAudioFocus(this);

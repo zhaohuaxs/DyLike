@@ -145,15 +145,16 @@ class MediaManagerViewModel(app: Application) : AndroidViewModel(app) {
             CoverType.CUSTOM -> coverPath.orEmpty()
             else -> ""
         }
-        val base = editing?.copy()
+        val base = editing
         if (base != null) {
-            return base.apply {
-                title = name.trim()
-                path = folderPath
-                this.coverType = coverType
-                this.showFile = showFile
-                this.playMode = playMode
-            }
+            return MediaEditPolicy.applyForm(
+                original = base,
+                title = name,
+                path = folderPath,
+                coverType = coverType,
+                showFile = showFile,
+                playMode = playMode,
+            )
         }
         val seed = _state.value.seed ?: MediaFormSeed()
         return MediaData(

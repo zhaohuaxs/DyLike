@@ -844,7 +844,7 @@ class ShortVideoActivity : BaseActivity() {
                         isUserScroll.set(false)
                         updateSubtitleDocking()
                         // 退出全屏后重新按设置应用方向策略：开关关闭时不能残留退出全屏写入的 PORTRAIT。
-                        applyOrientationPolicy()
+                        applyOrientationPolicy(force = true)
                         if (isLandscape) {
                             isLandscape = false
                             mViewPagerImpl.scrollToPosition(mCurPos)
@@ -2060,11 +2060,12 @@ class ShortVideoActivity : BaseActivity() {
      * 只允许在非全屏态调用，否则会把用户通过全屏按钮手动进入的横屏顶回竖屏。
      */
     @SuppressLint("SourceLockedOrientationActivity")
-    private fun applyOrientationPolicy() {
-        requestedOrientation = if (spUtil.shortKeepPortrait) {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private fun applyOrientationPolicy(force: Boolean = false) {
+        val isFullScreen = ::mVideoView.isInitialized && mVideoView.isFullScreen
+        if (!force && !ShortVideoOrientationPolicy.shouldApply(::mVideoView.isInitialized, isFullScreen)) return
+        requestedOrientation = when (ShortVideoOrientationPolicy.orientationFor(spUtil.shortKeepPortrait)) {
+            ShortVideoOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            ShortVideoOrientation.UNSPECIFIED -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 

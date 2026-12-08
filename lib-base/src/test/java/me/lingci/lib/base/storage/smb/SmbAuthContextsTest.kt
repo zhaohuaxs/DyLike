@@ -40,4 +40,28 @@ class SmbAuthContextsTest {
         )
         assertNotNull(SmbAuthContexts.fromHeaders(null))
     }
+
+    @Test
+    fun `percent encoded characters stay literal and are not decoded twice`() {
+        val credentials = SmbAuthToken.normalize("user%20name", "p%40ss%2Fword", "WORKGROUP")
+
+        assertEquals("user%20name", credentials.username)
+        assertEquals("p%40ss%2Fword", credentials.password)
+        assertEquals("WORKGROUP", credentials.domain)
+    }
+
+    @Test
+    fun `at sign stays in username and is not treated as domain`() {
+        val credentials = SmbAuthToken.normalize("alice@example.com", "secret", null)
+
+        assertEquals("alice@example.com", credentials.username)
+        assertEquals("secret", credentials.password)
+        assertNull(credentials.domain)
+    }
+
+    @Test
+    fun `non smb authorization values are ignored`() {
+        assertNull(SmbAuthToken.decode(null))
+        assertNull(SmbAuthToken.decode("Basic YWxpY2U6c2VjcmV0"))
+    }
 }

@@ -228,6 +228,45 @@ class DanmakuBindingMatcherTest {
         assertFalse(DanmakuBindingMatcher.shouldAutoBind(candidates))
     }
 
+    @Test
+    fun sameEpisode_differentYear_blocksAutoBind() {
+        val candidates = match("Show.2023.E01.mkv", "Show.2024.E01.xml")
+
+        assertEquals(1, candidates.size)
+        assertEquals(true, candidates.single().episodeSame)
+        assertFalse(candidates.single().autoBindable)
+        assertFalse(DanmakuBindingMatcher.shouldAutoBind(candidates))
+    }
+
+    @Test
+    fun sameEpisode_oneSidedYear_stillAutoBinds() {
+        val candidates = match("Show.E01.mkv", "Show.2024.E01.xml")
+
+        assertTrue(DanmakuBindingMatcher.shouldAutoBind(candidates))
+    }
+
+    @Test
+    fun sameEpisode_matchingYear_autoBinds() {
+        val candidates = match("Show.2024.E01.mkv", "Show.2024.E01.xml")
+
+        assertTrue(DanmakuBindingMatcher.shouldAutoBind(candidates))
+    }
+
+    @Test
+    fun chineseSeasonConflict_blocksAutoBind() {
+        val candidates = match("Show.第二季.E01.mkv", "Show.S01E01.xml")
+
+        assertFalse(candidates.single().autoBindable)
+        assertFalse(DanmakuBindingMatcher.shouldAutoBind(candidates))
+    }
+
+    @Test
+    fun differentEpisode_doesNotAutoBind() {
+        val candidates = match("Show.E01.mkv", "Show.E02.xml")
+
+        assertFalse(DanmakuBindingMatcher.shouldAutoBind(candidates))
+    }
+
     private fun match(videoName: String, vararg fileNames: String): List<DanmakuBindingMatcher.Candidate> {
         return DanmakuBindingMatcher.match(video(videoName), fileNames.map(::file))
     }
