@@ -694,6 +694,8 @@ class ShortVideoActivity : BaseActivity() {
         PlayerInitializer.Player.shortTitleDelimiter = spUtil.shortTitleDelimiter!!
         PlayerInitializer.Player.shortTitleRegex = spUtil.shortTitleRegex!!
         PlayerInitializer.Player.shortTitleMaxLines = spUtil.shortTitleMaxLines
+        PlayerInitializer.Player.shortTitlePrefix = spUtil.shortTitlePrefix.orEmpty()
+        PlayerInitializer.Player.shortTitlePrefixLine2 = spUtil.shortTitlePrefixLine2.orEmpty()
         val customRandom = intent.hasExtra(KEY_RANDOM)
         val random = intent.getBooleanExtra(KEY_RANDOM, false)
         val index = intent.getIntExtra(KEY_INDEX, 0)

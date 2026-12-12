@@ -122,18 +122,24 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (updated.shortTitleStrategy != current.shortTitleStrategy ||
             updated.shortTitleDelimiter != current.shortTitleDelimiter ||
             updated.shortTitleRegex != current.shortTitleRegex ||
-            updated.shortTitleMaxLines != current.shortTitleMaxLines
+            updated.shortTitleMaxLines != current.shortTitleMaxLines ||
+            updated.shortTitlePrefix != current.shortTitlePrefix ||
+            updated.shortTitlePrefixLine2 != current.shortTitlePrefixLine2
         ) {
             sp.shortTitleStrategy = updated.shortTitleStrategy
             sp.shortTitleDelimiter = updated.shortTitleDelimiter
             sp.shortTitleRegex = updated.shortTitleRegex
             sp.shortTitleMaxLines = updated.shortTitleMaxLines
+            sp.shortTitlePrefix = updated.shortTitlePrefix
+            sp.shortTitlePrefixLine2 = updated.shortTitlePrefixLine2
             // 同步运行时缓存：短视频页只在 onCreate 从 SP 同步一次，设置页改完必须立即覆盖，
             // 否则返回播放页仍按旧策略渲染标题（与旧 PlayerSettingsFragment 一致）
             PlayerInitializer.Player.shortTitleStrategy = updated.shortTitleStrategy
             PlayerInitializer.Player.shortTitleDelimiter = updated.shortTitleDelimiter
             PlayerInitializer.Player.shortTitleRegex = updated.shortTitleRegex
             PlayerInitializer.Player.shortTitleMaxLines = updated.shortTitleMaxLines
+            PlayerInitializer.Player.shortTitlePrefix = updated.shortTitlePrefix
+            PlayerInitializer.Player.shortTitlePrefixLine2 = updated.shortTitlePrefixLine2
         }
 
         update { it.copy(player = updated) }
@@ -325,7 +331,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         shortTitleStrategy = sp.shortTitleStrategy,
         shortTitleDelimiter = sp.shortTitleDelimiter ?: "-",
         shortTitleRegex = sp.shortTitleRegex.orEmpty(),
-        shortTitleMaxLines = sp.shortTitleMaxLines
+        shortTitleMaxLines = sp.shortTitleMaxLines,
+        shortTitlePrefix = sp.shortTitlePrefix.orEmpty(),
+        shortTitlePrefixLine2 = sp.shortTitlePrefixLine2.orEmpty()
     )
 
     private fun readLibrary() = LibrarySettingsState(

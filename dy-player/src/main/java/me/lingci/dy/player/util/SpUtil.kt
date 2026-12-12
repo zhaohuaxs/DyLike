@@ -200,6 +200,12 @@ open class SpUtil(context: Context) : SpBase(context) {
     // 短视频标题最大行数（超过则末行合并剩余；0 表示不限制）
     var shortTitleMaxLines by SPManager.int(0)
 
+    // 短视频标题首行开头文本：按字面拼到首行行首，纯空白视为关闭（RAW 策略忽略）
+    var shortTitlePrefix by SPManager.string("")
+
+    // 第二行开头文本：仅当标题确实拆出第二行时拼接，只有一行时不会显示
+    var shortTitlePrefixLine2 by SPManager.string("")
+
     var showShortLike by SPManager.boolean(true)
 
     var showShortComment by SPManager.boolean(true)

@@ -47,6 +47,9 @@ object PlayerInitializer {
         var shortTitleDelimiter: String = "-"
         var shortTitleRegex: String = ""
         var shortTitleMaxLines: Int = 0
+        // 自定义开头文本：分别拼到首行、第二行行首（第二行不存在时不生效）
+        var shortTitlePrefix: String = ""
+        var shortTitlePrefixLine2: String = ""
     }
 
     object Danmu {

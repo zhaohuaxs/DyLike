@@ -666,10 +666,11 @@ fun SettingsNoteLine(text: String) {
     )
 }
 
-/** 标题策略预览用的示例文件名：一条带 "-"，一条带 "_"，覆盖两种常见分隔符 */
+/** 标题策略预览用的示例文件名：两条带分隔符（覆盖 "-" 与 "_"），一条不带分隔符（暴露「第二行不存在」的边界） */
 private val shortTitlePreviewExamples = listOf(
     "UP-VLOG-这是一段文字.mp4",
-    "UP_VLOG_这也是一段文字.mp4"
+    "UP_VLOG_这也是一段文字.mp4",
+    "这还是一段文字.mp4"
 )
 
 private val shortTitleMaxLinesOptions = listOf(0, 2, 3, 4, 5)
@@ -677,7 +678,7 @@ private val shortTitleMaxLinesOptions = listOf(0, 2, 3, 4, 5)
 /**
  * 短视频标题策略：对齐旧 [me.lingci.dy.player.ui.tool.ShortTitleStrategyDialog]。
  *
- * 四项参数（策略 / 分隔符 / 首行正则 / 最大行数）必须一起确认，
+ * 六项参数（策略 / 分隔符 / 首行正则 / 最大行数 / 首行开头文本 / 第二行开头文本）必须一起确认，
  * 因为格式化器是组合生效的——单独改分隔符再改策略会让中间态看起来像坏掉。
  */
 @Composable
@@ -686,23 +687,38 @@ fun ShortTitleStrategyDialog(
     delimiter: String,
     regex: String,
     maxLines: Int,
+    prefix: String,
+    prefixLine2: String,
     onDismiss: () -> Unit,
-    onConfirm: (strategy: Int, delimiter: String, regex: String, maxLines: Int) -> Unit
+    onConfirm: (
+        strategy: Int,
+        delimiter: String,
+        regex: String,
+        maxLines: Int,
+        prefix: String,
+        prefixLine2: String
+    ) -> Unit
 ) {
     val c = LocalDyLikeColors.current
     var strategyValue by rememberSaveable { mutableStateOf(strategy) }
     var delimiterValue by rememberSaveable { mutableStateOf(delimiter) }
     var regexValue by rememberSaveable { mutableStateOf(regex) }
     var maxLinesValue by rememberSaveable { mutableStateOf(maxLines) }
+    var prefixValue by rememberSaveable { mutableStateOf(prefix) }
+    var prefixLine2Value by rememberSaveable { mutableStateOf(prefixLine2) }
 
     val currentStrategy = ShortTitleStrategy.fromValue(strategyValue)
+    // 开头文本只在会真的拆行/提行的策略下有意义，RAW 原样显示时置灰
+    val prefixEnabled = currentStrategy != ShortTitleStrategy.RAW
     val previewText = shortTitlePreviewExamples.joinToString("\n") { example ->
         "• " + ShortTitleFormatter.format(
             example,
             currentStrategy,
             delimiterValue,
             regexValue,
-            maxLinesValue
+            maxLinesValue,
+            prefixValue,
+            prefixLine2Value
         )
     }
 
@@ -767,6 +783,33 @@ fun ShortTitleStrategyDialog(
                     perLine = shortTitleMaxLinesOptions.size
                 ) { maxLinesValue = it }
                 Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = prefixValue,
+                    // 换行会破坏「拼到第几行」的语义，输入时直接剔除；其余按字面保留（含首尾空格）
+                    onValueChange = { prefixValue = it.replace("\n", "").replace("\r", "") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = prefixEnabled,
+                    label = { Text(stringResource(R.string.hint_short_title_strategy_prefix)) },
+                    supportingText = {
+                        Text(stringResource(R.string.hint_short_title_strategy_prefix_desc))
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = prefixLine2Value,
+                    onValueChange = { prefixLine2Value = it.replace("\n", "").replace("\r", "") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = prefixEnabled,
+                    label = { Text(stringResource(R.string.hint_short_title_strategy_prefix_line2)) },
+                    supportingText = {
+                        Text(stringResource(R.string.hint_short_title_strategy_prefix_line2_desc))
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(8.dp))
                 Text(
                     stringResource(R.string.hint_short_title_strategy_preview),
                     style = DyLikeType.meta,
@@ -783,7 +826,14 @@ fun ShortTitleStrategyDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    onConfirm(strategyValue, delimiterValue, regexValue, maxLinesValue)
+                    onConfirm(
+                        strategyValue,
+                        delimiterValue,
+                        regexValue,
+                        maxLinesValue,
+                        prefixValue,
+                        prefixLine2Value
+                    )
                 }
             ) {
                 Text(stringResource(R.string.action_confirmed))

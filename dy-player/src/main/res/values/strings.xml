@@ -183,6 +183,10 @@
     <string name="hint_short_title_strategy_regex">首行提取正则</string>
     <string name="hint_short_title_strategy_regex_desc">仅「正则首行」模式生效，留空回退为首行提取</string>
     <string name="hint_short_title_strategy_max_lines">最大行数</string>
+    <string name="hint_short_title_strategy_prefix">第一行开头文本</string>
+    <string name="hint_short_title_strategy_prefix_desc">按字面拼到首行行首，需要分隔符或空格请直接写进文本；留空不启用</string>
+    <string name="hint_short_title_strategy_prefix_line2">第二行开头文本</string>
+    <string name="hint_short_title_strategy_prefix_line2_desc">仅当标题拆出第二行时拼接，只有一行时不生效；留空不启用</string>
     <string name="hint_short_title_strategy_preview">预览效果</string>
 
     <string name="action_edit">编辑</string>

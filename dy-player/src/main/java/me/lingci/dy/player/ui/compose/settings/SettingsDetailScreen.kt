@@ -123,14 +123,18 @@ fun PlaybackSettingsDetail(
             delimiter = state.player.shortTitleDelimiter,
             regex = state.player.shortTitleRegex,
             maxLines = state.player.shortTitleMaxLines,
+            prefix = state.player.shortTitlePrefix,
+            prefixLine2 = state.player.shortTitlePrefixLine2,
             onDismiss = { showShortTitleEditor = false },
-            onConfirm = { strategy, delimiter, regex, maxLines ->
+            onConfirm = { strategy, delimiter, regex, maxLines, prefix, prefixLine2 ->
                 vm.applyPlayer(
                     state.player.copy(
                         shortTitleStrategy = strategy,
                         shortTitleDelimiter = delimiter,
                         shortTitleRegex = regex,
-                        shortTitleMaxLines = maxLines
+                        shortTitleMaxLines = maxLines,
+                        shortTitlePrefix = prefix,
+                        shortTitlePrefixLine2 = prefixLine2
                     )
                 )
                 showShortTitleEditor = false

@@ -36,7 +36,11 @@ data class PlaybackSettingsState(
     /** 首行提取正则，仅「正则首行」策略生效；留空回退为首行提取 */
     val shortTitleRegex: String = "",
     /** 标题最大行数，0 = 不限 */
-    val shortTitleMaxLines: Int = 0
+    val shortTitleMaxLines: Int = 0,
+    /** 首行开头文本，按字面拼到首行行首；纯空白表示不启用 */
+    val shortTitlePrefix: String = "",
+    /** 第二行开头文本，仅当标题拆出第二行时生效 */
+    val shortTitlePrefixLine2: String = ""
 )
 
 /** 媒体库与显示偏好：媒体库详情页、封面比例；与 [PlaybackSettingsState] 共用同一个 SP 写入入口 */
