@@ -267,6 +267,107 @@ class DanmakuBindingMatcherTest {
         assertFalse(DanmakuBindingMatcher.shouldAutoBind(candidates))
     }
 
+    @Test
+    fun episodeAlignment_ignoresDifferentTitlesAcrossSeries() {
+        val media = (1..4).map { video("Alpha.${it.toString().padStart(2, '0')}.mkv") }
+        val files = (1..4).map { file("Beta.${it.toString().padStart(2, '0')}.xml") }
+
+        val aligned = DanmakuBindingMatcher.alignEpisodes(media, files)
+
+        assertEquals(4, aligned.size)
+        assertEquals(listOf(0, 1, 2, 3), aligned.map { it.mediaIndex })
+        assertEquals(
+            listOf("Beta.01.xml", "Beta.02.xml", "Beta.03.xml", "Beta.04.xml"),
+            aligned.map { it.candidate.file.name }
+        )
+    }
+
+    @Test
+    fun episodeAlignment_allowsTwoUniqueMatches() {
+        val media = (1..2).map { video("Alpha.${it.toString().padStart(2, '0')}.mkv") }
+        val files = (1..2).map { file("Beta.${it.toString().padStart(2, '0')}.xml") }
+
+        val aligned = DanmakuBindingMatcher.alignEpisodes(media, files)
+
+        assertEquals(2, aligned.size)
+        assertEquals(listOf(0, 1), aligned.map { it.mediaIndex })
+    }
+
+    @Test
+    fun episodeAlignment_singleUniqueMatchDoesNotAutoAlign() {
+        val media = listOf(video("Alpha.01.mkv"))
+        val files = listOf(file("Beta.01.xml"))
+
+        assertTrue(DanmakuBindingMatcher.alignEpisodes(media, files).isEmpty())
+    }
+
+    @Test
+    fun episodeAlignment_skipsAmbiguousDuplicateEpisodeFiles() {
+        val media = (1..3).map { video("Alpha.${it.toString().padStart(2, '0')}.mkv") }
+        val files = listOf(
+            file("Beta.01.a.xml"),
+            file("Beta.01.b.xml"),
+            file("Beta.02.xml"),
+            file("Beta.03.xml")
+        )
+
+        val aligned = DanmakuBindingMatcher.alignEpisodes(media, files)
+
+        assertEquals(2, aligned.size)
+        assertTrue(aligned.none { it.mediaIndex == 0 })
+        assertEquals(listOf(1, 2), aligned.map { it.mediaIndex })
+    }
+
+    @Test
+    fun episodeAlignment_blocksSeasonConflict() {
+        val media = (1..3).map { video("Show.S02E${it.toString().padStart(2, '0')}.mkv") }
+        val files = (1..3).map { file("Show.S01E${it.toString().padStart(2, '0')}.xml") }
+
+        assertTrue(DanmakuBindingMatcher.alignEpisodes(media, files).isEmpty())
+    }
+
+    @Test
+    fun episodeAlignment_blocksSpecialTitleConflict() {
+        val media = (1..3).map { video("Show.E${it.toString().padStart(2, '0')}.mkv") }
+        val files = (1..3).map { file("Show.最终季.E${it.toString().padStart(2, '0')}.xml") }
+
+        assertTrue(DanmakuBindingMatcher.alignEpisodes(media, files).isEmpty())
+    }
+
+    @Test
+    fun episodeAlignment_handlesRealDanmakuFolderNames() {
+        val media = (1..3).map { video("沧元图 第0${it}集.mp4") }
+        val files = listOf(
+            file("1 所有妖怪都得死.xml"),
+            file("2 第二集标题.xml"),
+            file("镖人 第03话_o0046n4oux2.xml")
+        )
+
+        val aligned = DanmakuBindingMatcher.alignEpisodes(media, files)
+
+        assertEquals(3, aligned.size)
+        assertEquals(
+            listOf("1 所有妖怪都得死.xml", "2 第二集标题.xml", "镖人 第03话_o0046n4oux2.xml"),
+            aligned.map { it.candidate.file.name }
+        )
+    }
+
+    @Test
+    fun episodeAlignment_respectsExcludedMediaAndFiles() {
+        val media = (1..5).map { video("Alpha.${it.toString().padStart(2, '0')}.mkv") }
+        val files = (1..5).map { file("Beta.${it.toString().padStart(2, '0')}.xml") }
+
+        val aligned = DanmakuBindingMatcher.alignEpisodes(
+            media = media,
+            files = files,
+            excludedMedia = setOf(0),
+            excludedFiles = setOf(files[1].bindingKey())
+        )
+
+        assertEquals(3, aligned.size)
+        assertTrue(aligned.none { it.mediaIndex == 0 || it.mediaIndex == 1 })
+    }
+
     private fun match(videoName: String, vararg fileNames: String): List<DanmakuBindingMatcher.Candidate> {
         return DanmakuBindingMatcher.match(video(videoName), fileNames.map(::file))
     }

@@ -37,6 +37,9 @@ data class DmTrack(
     var archiveEntryRaw: String = "",
     // 条目在压缩包中的索引，-1 表示未知
     var archiveEntryIndex: Int = -1,
+    // WebDAV 等远端来源：绑定身份。path 仍作为本地缓存路径，可随时重建
+    var remoteStorageId: String = "",
+    var remotePath: String = "",
 ) : Parcelable {
 
     constructor(file: File) : this(
@@ -47,6 +50,11 @@ data class DmTrack(
     constructor(path: String) : this(
         File(path)
     )
+
+    /** 是否为远端来源轨道：remoteStorageId/remotePath 才是绑定身份，path 只是本地缓存指针 */
+    fun isRemoteTrack(): Boolean {
+        return remoteStorageId.isNotBlank() && remotePath.isNotBlank()
+    }
 
     /** 压缩包扩展名（小写）；非压缩包返回空串 */
     private fun pathExtension(): String = path.substringAfterLast('.', "").lowercase()

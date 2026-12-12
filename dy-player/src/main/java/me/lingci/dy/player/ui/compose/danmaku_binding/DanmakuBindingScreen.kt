@@ -81,6 +81,7 @@ fun DanmakuBindingRoute(
     vm: DanmakuBindingViewModel = viewModel()
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val remotePicker by vm.remotePicker.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var pendingExit by remember { mutableStateOf(false) }
@@ -104,6 +105,8 @@ fun DanmakuBindingRoute(
     val msgClearedAll = stringResource(R.string.danmaku_binding_hint_cleared_all)
     val msgReset = stringResource(R.string.danmaku_binding_hint_reset)
     val msgArchive = stringResource(R.string.danmaku_binding_hint_archive_unsupported)
+    val msgRemoteArchive = stringResource(R.string.danmaku_binding_hint_remote_archive_unsupported)
+    val msgRemoteMissing = stringResource(R.string.danmaku_binding_hint_remote_file_missing)
     val msgNoTracks = stringResource(R.string.danmaku_binding_hint_no_bound_tracks)
     val tplOwner = stringResource(R.string.danmaku_binding_hint_owner)
     val tplSaved = stringResource(R.string.danmaku_binding_hint_saved)
@@ -123,6 +126,8 @@ fun DanmakuBindingRoute(
                             DanmakuBindingMessage.ClearedAll -> msgClearedAll
                             DanmakuBindingMessage.Reset -> msgReset
                             DanmakuBindingMessage.ArchiveUnsupported -> msgArchive
+                            DanmakuBindingMessage.RemoteArchiveUnsupported -> msgRemoteArchive
+                            DanmakuBindingMessage.RemoteFileMissing -> msgRemoteMissing
                             DanmakuBindingMessage.NoBoundTracks -> msgNoTracks
                             is DanmakuBindingMessage.OwnerInfo -> tplOwner.format(message.title)
                             is DanmakuBindingMessage.Saved -> tplSaved.format(message.count)
@@ -159,12 +164,19 @@ fun DanmakuBindingRoute(
 
     DanmakuBindingScreen(
         state = state,
+        remotePicker = remotePicker,
         onBack = requestBack,
         onSelectFolder = {
             context.findActivity()?.let { activity ->
                 FileSelectorActivity.startFolder(activity, folderPicker)
             }
         },
+        onOpenRemoteSource = vm::openRemotePicker,
+        onRemoteNavigate = vm::remoteNavigate,
+        onRemoteToggleFavorite = vm::toggleRemoteFavorite,
+        onRemoteUp = vm::remoteUp,
+        onRemoteConfirm = vm::confirmRemoteFolder,
+        onRemoteDismiss = vm::dismissRemotePicker,
         onQueryChange = vm::setQuery,
         onSelectMedia = vm::selectMedia,
         onAutoMatch = vm::autoMatch,
@@ -186,8 +198,15 @@ fun DanmakuBindingRoute(
 @Composable
 fun DanmakuBindingScreen(
     state: DanmakuBindingUiState,
+    remotePicker: DanmakuRemotePickerState = DanmakuRemotePickerState(),
     onBack: () -> Unit = {},
     onSelectFolder: () -> Unit = {},
+    onOpenRemoteSource: (String) -> Unit = {},
+    onRemoteNavigate: (String) -> Unit = {},
+    onRemoteToggleFavorite: (String) -> Unit = {},
+    onRemoteUp: () -> Unit = {},
+    onRemoteConfirm: () -> Unit = {},
+    onRemoteDismiss: () -> Unit = {},
     onQueryChange: (String) -> Unit = {},
     onSelectMedia: (Int) -> Unit = {},
     onAutoMatch: () -> Unit = {},
@@ -212,9 +231,10 @@ fun DanmakuBindingScreen(
     var fileMenuFor by remember { mutableStateOf<DanmakuFileUiModel?>(null) }
     var rebindFor by remember { mutableStateOf<DanmakuFileUiModel?>(null) }
     var clearAllConfirm by remember { mutableStateOf(false) }
+    var sourcePickerOpen by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize().background(c.background)) {
-        // 顶栏：返回 / 标题 / 还原 / 选择目录
+        // 顶栏：返回 / 标题 / 还原 / 选择来源
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -230,7 +250,7 @@ fun DanmakuBindingScreen(
                 )
             }
             AppIconButton(Icons.Default.Refresh, stringResource(R.string.action_danmaku_binding_reset), onReset)
-            FolderButton(onClick = onSelectFolder)
+            FolderButton(onClick = { sourcePickerOpen = true })
         }
 
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -310,6 +330,8 @@ fun DanmakuBindingScreen(
                                     item = item,
                                     onClick = {
                                         when {
+                                            // 远端压缩包暂不支持绑定，交给 ViewModel 给出专门提示
+                                            item.isArchive && item.isRemote -> onBindFile(item.sourceIndex)
                                             item.isArchive -> onNotifyArchive()
                                             item.owner is DanmakuFileOwner.Other -> rebindFor = item
                                             item.owner is DanmakuFileOwner.Current ->
@@ -318,7 +340,15 @@ fun DanmakuBindingScreen(
                                         }
                                     },
                                     onLongClick = {
-                                        if (item.isArchive) onNotifyArchive() else fileMenuFor = item
+                                        if (item.isArchive) {
+                                            if (item.isRemote) {
+                                                onBindFile(item.sourceIndex)
+                                            } else {
+                                                onNotifyArchive()
+                                            }
+                                        } else {
+                                            fileMenuFor = item
+                                        }
                                     }
                                 )
                             }
@@ -417,6 +447,32 @@ fun DanmakuBindingScreen(
                 trackActionFor = null
                 onRemoveTrack(media.sourceIndex, track.key)
             }
+        )
+    }
+
+    if (sourcePickerOpen) {
+        SourcePickerDialog(
+            sources = state.sources,
+            onDismiss = { sourcePickerOpen = false },
+            onPickLocal = {
+                sourcePickerOpen = false
+                onSelectFolder()
+            },
+            onPickRemote = { sourceId ->
+                sourcePickerOpen = false
+                onOpenRemoteSource(sourceId)
+            }
+        )
+    }
+
+    if (remotePicker.visible) {
+        RemoteFolderDialog(
+            state = remotePicker,
+            onNavigate = onRemoteNavigate,
+            onToggleFavorite = onRemoteToggleFavorite,
+            onUp = onRemoteUp,
+            onConfirm = onRemoteConfirm,
+            onDismiss = onRemoteDismiss
         )
     }
 }
@@ -676,6 +732,8 @@ private fun hintText(hint: DanmakuMatchHint, boundCount: Int): String = when (hi
         stringResource(R.string.danmaku_binding_hint_manual_bound, hint.title)
     is DanmakuMatchHint.AutoMatched ->
         stringResource(R.string.danmaku_binding_hint_auto_matched, hint.title)
+    is DanmakuMatchHint.EpisodeAligned ->
+        stringResource(R.string.danmaku_binding_hint_episode_aligned, hint.title)
     is DanmakuMatchHint.Scored -> {
         val episode = when (hint.episodeSame) {
             true -> stringResource(R.string.danmaku_binding_hint_episode_same)

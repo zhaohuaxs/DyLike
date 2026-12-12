@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.lingci.dy.player.entity.VideoData
+import me.lingci.dy.player.ui.danmaku_binding.bindingKey
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.dy.player.view.LongVideoControlView
 import me.lingci.lib.base.storage.entity.FileEntity
@@ -259,17 +260,28 @@ class LongDanmakuController(
         val migratedTracks = info.dmTrack.map { migrateTrack(it) }
         val needPersist = migratedTracks.zip(info.dmTrack)
             .any { (newTrack, oldTrack) -> newTrack.archiveEntryName != oldTrack.archiveEntryName }
-        var missingCount = 0
+        var missingLocal = 0
+        var missingRemote = 0
         for (track in migratedTracks) {
             if (File(track.path).exists()) {
                 dmTrackView.addDmTrack(track)
+            } else if (track.isRemoteTrack()) {
+                // 远端轨道身份仍在，只是本次缓存不可用；绑定关系不丢
+                missingRemote++
             } else {
-                missingCount++
+                missingLocal++
             }
         }
-        if (missingCount > 0) {
-            // 不再静默丢弃：明确告诉用户哪些轨道因文件不可用被跳过
-            longVideoControlView.showTips("有 $missingCount 个弹幕文件不存在，已跳过")
+        if (missingLocal > 0) {
+            longVideoControlView.showTips("有 $missingLocal 个弹幕文件不存在，已跳过")
+        }
+        if (missingRemote > 0) {
+            longVideoControlView.showTips("有 $missingRemote 个远端弹幕暂不可用，绑定已保留")
+        }
+        // 远端轨道的 path 是本次重算的缓存路径，lastDmTrack 仍指向旧缓存路径，按绑定身份重映射
+        val lastKey = info.lastDmTrack?.bindingKey()
+        if (lastKey != null && info.lastDmTrack?.isRemoteTrack() == true) {
+            info.lastDmTrack = migratedTracks.firstOrNull { it.bindingKey() == lastKey }
         }
         if (needPersist) {
             val videoData = currentVideoData() ?: return

@@ -526,12 +526,12 @@
     <string name="player_season_end">%1$s 已播完，返回详情页选择下一季</string>
     <string name="player_auto_skip_stopped">连续播放失败，已停止自动切集</string>
 
-    <!-- 本地弹幕绑定 -->
-    <string name="title_danmaku_binding">本地弹幕绑定</string>
+    <!-- 弹幕绑定 -->
+    <string name="title_danmaku_binding">弹幕绑定</string>
     <string name="hint_danmaku_binding_summary">共 %1$d 条媒体，已绑定 %2$d 条，共 %3$d 个轨道，待保存 %4$d 条</string>
-    <string name="hint_danmaku_binding_folder">弹幕目录：%1$s</string>
+    <string name="hint_danmaku_binding_folder">弹幕来源：%1$s</string>
     <string name="hint_danmaku_binding_search">搜索视频或弹幕文件</string>
-    <string name="action_danmaku_binding_select_folder">选择目录</string>
+    <string name="action_danmaku_binding_select_folder">选择来源</string>
     <string name="action_danmaku_binding_save">保存</string>
     <string name="action_danmaku_binding_clear_all">清空所有</string>
     <string name="action_danmaku_binding_clear_current">清空当前</string>
@@ -541,7 +541,7 @@
     <string name="danmaku_binding_error">加载失败，请返回重试</string>
     <string name="danmaku_binding_empty_media">没有可绑定的视频</string>
     <string name="danmaku_binding_empty_search">没有匹配的视频</string>
-    <string name="danmaku_binding_empty_files">请选择右侧弹幕文件夹</string>
+    <string name="danmaku_binding_empty_files">请选择右侧弹幕来源</string>
     <string name="danmaku_binding_unbound">未绑定</string>
     <string name="danmaku_binding_bound_count">已绑定 %1$d 个</string>
     <string name="danmaku_binding_primary">主弹幕：%1$s</string>
@@ -551,6 +551,7 @@
     <string name="danmaku_binding_hint_primary_switched">主弹幕切换为 %1$s</string>
     <string name="danmaku_binding_hint_manual_bound">手动绑定 %1$s</string>
     <string name="danmaku_binding_hint_auto_matched">自动匹配 %1$s</string>
+    <string name="danmaku_binding_hint_episode_aligned">按集数对齐 %1$s</string>
     <string name="danmaku_binding_hint_score">匹配度 %1$d</string>
     <string name="danmaku_binding_hint_auto_match_done">已预绑定 %1$d 条，%2$d 条需手动确认</string>
     <string name="danmaku_binding_hint_auto_match_no_files">请先选择弹幕文件夹</string>
@@ -575,6 +576,20 @@
     <string name="danmaku_binding_hint_cleared_all">已清空全部绑定</string>
     <string name="danmaku_binding_hint_reset">已还原选择</string>
     <string name="danmaku_binding_hint_archive_unsupported">压缩包含多个弹幕条目，请在播放器内通过弹幕选择面板绑定</string>
+    <string name="danmaku_binding_hint_remote_archive_unsupported">WebDAV 压缩包弹幕暂不支持，请使用 XML 文件</string>
+    <string name="danmaku_binding_hint_remote_file_missing">远端弹幕文件不存在或无法访问</string>
+    <string name="danmaku_binding_dialog_source_title">选择弹幕来源</string>
+    <string name="danmaku_binding_source_local">本地文件夹</string>
+    <string name="danmaku_binding_source_empty">还没有添加 WebDAV 存储源，请先在资源库中添加</string>
+    <string name="danmaku_binding_dialog_remote_title">选择 WebDAV 目录 · %1$s</string>
+    <string name="danmaku_binding_remote_up">上一级</string>
+    <string name="danmaku_binding_remote_use">使用此目录</string>
+    <string name="danmaku_binding_remote_loading">正在读取目录…</string>
+    <string name="danmaku_binding_remote_empty">当前目录没有子文件夹，可直接使用此目录</string>
+    <string name="danmaku_binding_remote_failed">目录读取失败</string>
+    <string name="danmaku_binding_remote_favorites">常用目录</string>
+    <string name="danmaku_binding_remote_set_favorite">设为常用目录</string>
+    <string name="danmaku_binding_remote_unset_favorite">取消常用目录</string>
     <string name="danmaku_binding_hint_no_bound_tracks">当前媒体还没有绑定弹幕</string>
     <string name="danmaku_binding_hint_owner">当前绑定：%1$s</string>
     <string name="danmaku_binding_hint_saved">已保存 %1$d 条绑定</string>

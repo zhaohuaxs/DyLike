@@ -43,10 +43,14 @@ object DanmakuBindingMatcher {
         val detail: String,
         val episodeSame: Boolean? = null,
         val autoBindable: Boolean = false,
-        val episodeBindable: Boolean = false
+        val episodeBindable: Boolean = false,
+        val episodeOnlyBindable: Boolean = false
     )
 
     data class AutoBindMatch(val candidate: Candidate, val margin: Int)
+
+    /** 批量按集数对齐的结果；mediaIndex 对应传入的媒体列表下标。 */
+    data class EpisodeAlignment(val mediaIndex: Int, val candidate: Candidate)
 
     fun match(
         videoData: VideoData,
@@ -82,9 +86,10 @@ object DanmakuBindingMatcher {
                 episodeSame, seasonMismatch, seasonContextConflict, yearConflict,
                 videoSeason, fileSeason, titleScore
             )
-            val safeEpisodeMatch = !videoParsed.multipleEpisodes && !fileParsed.multipleEpisodes &&
+            val episodeBaseMatch = !videoParsed.multipleEpisodes && !fileParsed.multipleEpisodes &&
                 episodeSame == true && !seasonMismatch && !seasonContextConflict &&
-                !yearConflict && !titleConflict && titleCompatible
+                !yearConflict && !titleConflict
+            val safeEpisodeMatch = episodeBaseMatch && titleCompatible
             val autoBindable = safeEpisodeMatch && titleScore >= 20
             val episodeBindable = safeEpisodeMatch
             Candidate(
@@ -93,7 +98,8 @@ object DanmakuBindingMatcher {
                 detail = buildDetail(episodeSame, score),
                 episodeSame = episodeSame,
                 autoBindable = autoBindable,
-                episodeBindable = episodeBindable
+                episodeBindable = episodeBindable,
+                episodeOnlyBindable = episodeBaseMatch
             )
         }.filter { it.score > 0 }
             .sortedWith(
@@ -115,6 +121,56 @@ object DanmakuBindingMatcher {
     }
 
     fun shouldAutoBind(candidates: List<Candidate>): Boolean = autoBindMatch(candidates) != null
+
+    /**
+     * 参考 dm-tool 的批量合并：按集数做唯一对齐，不再要求标题完全兼容。
+     *
+     * 只有同时满足以下条件才会返回结果，避免把不相关文件夹硬绑到剧集上：
+     * - 至少 [minimumMatches] 个媒体与文件形成一对一集数关系；
+     * - 每个媒体只能有一个候选，且该候选没有被其它媒体同时选中；
+     * - 集数范围、重复集标记、年份、季数或特别篇冲突仍会阻止匹配。
+     *
+     * 单集匹配不会走这条宽松规则，仍交给 [autoBindMatch] 的标题+集数校验。
+     */
+    fun alignEpisodes(
+        media: List<VideoData>,
+        files: List<FileEntity>,
+        mediaSeasonHints: List<Int?> = emptyList(),
+        fileSeasonHint: Int? = null,
+        excludedMedia: Set<Int> = emptySet(),
+        excludedFiles: Set<String> = emptySet(),
+        minimumMatches: Int = 2
+    ): List<EpisodeAlignment> {
+        if (media.isEmpty() || files.isEmpty()) return emptyList()
+        val eligible = media.indices
+            .filterNot { it in excludedMedia }
+            .mapNotNull { index ->
+                val candidates = match(
+                    media[index],
+                    files,
+                    mediaSeasonHints.getOrNull(index),
+                    fileSeasonHint
+                ).filter {
+                    it.episodeOnlyBindable && it.file.bindingKey() !in excludedFiles
+                }
+                if (candidates.isEmpty()) null else index to candidates
+            }
+        if (eligible.isEmpty()) return emptyList()
+
+        // 同一个文件若能同时属于多个媒体，说明集数重复或媒体有歧义，不能宽松绑定。
+        val fileDegree = mutableMapOf<String, Int>()
+        eligible.forEach { (_, candidates) ->
+            candidates.forEach { candidate ->
+                val key = candidate.file.bindingKey()
+                fileDegree[key] = (fileDegree[key] ?: 0) + 1
+            }
+        }
+        val aligned = eligible.mapNotNull { (index, candidates) ->
+            val unique = candidates.filter { fileDegree[it.file.bindingKey()] == 1 }
+            unique.singleOrNull()?.let { EpisodeAlignment(index, it) }
+        }
+        return if (aligned.size >= minimumMatches) aligned else emptyList()
+    }
 
     private fun score(
         episodeSame: Boolean?,

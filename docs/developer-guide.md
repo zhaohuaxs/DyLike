@@ -111,7 +111,7 @@ BaseVideoController → GestureVideoController
 - `DatabaseManager.kt` 注册了 `MIGRATION_1_2` 与 `MIGRATION_2_3`，升级必须保留迁移，不能改用 destructive migration
 - 偏好设置仍由 `SpUtil` / `SpBase` / `SharedPreferences` 承担；媒体库、历史、收藏、播放列表等主体数据已进入 Room
 - JSON 栈已统一到 kotlinx.serialization；新代码不要重新引入 Gson
-- 备份还原使用 `BackupsViewModel` / `BackupSettingsFragment`，恢复时要兼容旧偏好字段
+- 备份还原使用 `BackupsScreen` / `BackupsViewModel`；`BackupSettingsFragment` 已随旧 View UI 删除，恢复时要兼容旧偏好字段
 
 ## 开发环境
 
@@ -120,7 +120,7 @@ BaseVideoController → GestureVideoController
 - Gradle Wrapper `9.3.1`
 - Android Gradle Plugin `9.1.0`
 - Kotlin `2.2.20`，KSP `2.3.6`
-- `compileSdk = 36`，`minSdk = 24`，`targetSdk = 28`
+- `compileSdk = 36`，`minSdk = 24`，`targetSdk = 28`（dy-player/app/dm-tool；`sql-ye` 35、`app-test` 33）
 - Room `3.0.3`，Media3 `1.9.0`
 - Compose BOM `2024.12.01`
 - MPV `mpv-android-lib 0.1.12`
@@ -204,7 +204,7 @@ Release 签名从环境变量读取：
 - **安全基线**：WebDAV 当前对任意证书信任并跳过主机名校验；`allowBackup = true` 且 Room 中密码以明文存储；全局允许明文 HTTP
 - **targetSdk 28**：依赖 legacy storage 与 `requestLegacyExternalStorage`，只适合 GitHub 侧载；上架 Google Play 需要单独升级并迁移存储权限模型
 - **MPV 遗留**：缓冲百分比兜底量纲、章节回调线程、init 后 `setOption` 返回值被忽略等问题仍待处理
-- **文件选择器**：使用 `lib-compose` 的 `FileSelectorActivity`；`lib-base` 中同名旧实现已无引用，避免误用
+- **文件选择器**：dy-player 使用 `lib-compose` 的 `FileSelectorActivity`；`lib-base` 同名旧实现仍被 `app-test`/`dm-tool` 使用，迁移这两个模块前不要删除
 
 ## 参与开发
 

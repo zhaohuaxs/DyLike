@@ -43,6 +43,7 @@ import me.lingci.dy.player.playback.BackgroundPlayEvent
 import me.lingci.dy.player.playback.BackgroundPlayStateMachine
 import me.lingci.dy.player.playback.PlaybackSourceResolver
 import me.lingci.dy.player.playback.PlaybackSourceResolver.ResolvedPlaybackSource
+import me.lingci.dy.player.room.DatabaseManager
 import me.lingci.dy.player.service.PlaybackBinder
 import me.lingci.dy.player.service.PlaybackMetadata
 import me.lingci.dy.player.service.PlaybackService
@@ -52,6 +53,7 @@ import me.lingci.dy.player.util.MediaPlaybackRecorder
 import me.lingci.dy.player.util.PlaybackTraceHelper
 import me.lingci.dy.player.util.PlayingListStore
 import me.lingci.dy.player.util.PlaybackLogCache
+import me.lingci.dy.player.util.RemoteDmCache
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.dy.player.util.VideoDataBinder
 import me.lingci.dy.player.util.VideoListTempStore
@@ -1187,15 +1189,24 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
                 return@loadInfo
             }
             var unLoadDm = true
+            var remotePreparing = false
             if (info != null) {
-                // 弹幕轨道恢复细节由 controller 处理，Activity 只决定何时触发恢复。
-                longDanmakuController.addTracks(info)
-                if (longDanmakuController.hasTracks()) {
+                if (info.dmTrack.any { it.isRemoteTrack() }) {
+                    // 远端轨道：绑定身份已确认，缓存按需重建；先起播，再异步准备弹幕
+                    remotePreparing = true
                     unLoadDm = false
-                    longDanmakuController.restoreSavedTrack(info)
+                    commitInitialSeek(request, info.playSeek, skipSeekDueToReplay)
+                    prepareRemoteTracks(info, position, request)
+                } else {
+                    // 弹幕轨道恢复细节由 controller 处理，Activity 只决定何时触发恢复。
+                    longDanmakuController.addTracks(info)
+                    if (longDanmakuController.hasTracks()) {
+                        unLoadDm = false
+                        longDanmakuController.restoreSavedTrack(info)
+                    }
                 }
             }
-            if (unLoadDm) {
+            if (unLoadDm && !remotePreparing) {
                 // 没有历史轨道时，按当前存储类型兜底装载默认弹幕文件。
                 if (videoData.type == StorageType.LOCAL_STORAGE) {
                     longDanmakuController.addDmFile(File(videoData.dmLink))
@@ -1212,8 +1223,10 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
                     }
                 }
             }
-            // 历史进度与片头跳过收敛为唯一 seek 提交点（F1-2）
-            commitInitialSeek(request, info?.playSeek ?: 0L, skipSeekDueToReplay)
+            // 历史进度与片头跳过收敛为唯一 seek 提交点（F1-2）；远端分支已提前提交
+            if (!remotePreparing) {
+                commitInitialSeek(request, info?.playSeek ?: 0L, skipSeekDueToReplay)
+            }
         }
         updateTrackPanel(getMediaTrackProvider()?.getMediaTracks() ?: MediaTrackSnapshot())
         setupMediaInfoProvider()
@@ -1234,6 +1247,33 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
             // 保存预览图
             PlayHelper.saveThumb(this, lifecycleScope, videoView, videoData)
         }, 1000)
+    }
+
+    /**
+     * 远端弹幕按需缓存：播放不等待下载，准备好后再挂轨道并恢复上次主弹幕。
+     * 失败不触发同名 WebDAV 兜底，绑定关系保留在 PlayInfo 中。
+     */
+    private fun prepareRemoteTracks(info: PlayInfo, position: Int, request: PlayRequest) {
+        lifecycleScope.launch {
+            try {
+                RemoteDmCache.prepareAll(
+                    context = this@LongVideoActivity,
+                    tracks = info.dmTrack,
+                    dao = DatabaseManager.sourceDataDao
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 远端不可用不阻塞播放，绑定关系保留在 PlayInfo
+                Log.d(this@LongVideoActivity, "prepare remote danmaku failed", e)
+            }
+            if (!playRequests.isCurrent(request)) return@launch
+            if (position != mCurPos || itemViewModel.getItemSize() <= position) return@launch
+            longDanmakuController.addTracks(info)
+            if (longDanmakuController.hasTracks()) {
+                longDanmakuController.restoreSavedTrack(info)
+            }
+        }
     }
 
     /**
