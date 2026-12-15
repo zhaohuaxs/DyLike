@@ -116,6 +116,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             sp.audioFadeOutDuration = updated.audioFadeOutDuration
         }
         if (updated.shortRandom != current.shortRandom) sp.shortRandom = updated.shortRandom
+        if (updated.shortAutoLoadProgress != current.shortAutoLoadProgress) {
+            sp.shortAutoLoadProgress = updated.shortAutoLoadProgress
+        }
+        if (updated.longVideoPortrait != current.longVideoPortrait) {
+            sp.labLongVideoPortrait = updated.longVideoPortrait
+        }
         if (updated.shortKeepPortrait != current.shortKeepPortrait) {
             sp.shortKeepPortrait = updated.shortKeepPortrait
         }
@@ -153,6 +159,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
         if (updated.videoDetailMode != current.videoDetailMode) sp.videoDetailMode = updated.videoDetailMode
         if (updated.coverRatio != current.coverRatio) sp.coverRatio = updated.coverRatio
+        if (updated.coverShowHidden != current.coverShowHidden) {
+            sp.coverPickerShowHidden = updated.coverShowHidden
+        }
 
         update { it.copy(library = updated) }
     }
@@ -250,17 +259,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         val current = _state.value.lab
         if (updated == current) return
 
-        if (updated.longVideoPortrait != current.longVideoPortrait) {
-            sp.labLongVideoPortrait = updated.longVideoPortrait
-        }
         if (updated.autoPlayOnLaunch != current.autoPlayOnLaunch) {
             sp.autoPlayOnLaunch = updated.autoPlayOnLaunch
         }
-        if (updated.shortAutoLoadProgress != current.shortAutoLoadProgress) {
-            sp.shortAutoLoadProgress = updated.shortAutoLoadProgress
-        }
-        if (updated.coverShowHidden != current.coverShowHidden) {
-            sp.coverPickerShowHidden = updated.coverShowHidden
+        if (updated.shortVideoBlurBackground != current.shortVideoBlurBackground) {
+            sp.labShortVideoBlurBackground = updated.shortVideoBlurBackground
         }
         if (updated.mpvSmbPlayback != current.mpvSmbPlayback) {
             sp.labMpvSmbPlayback = updated.mpvSmbPlayback
@@ -327,6 +330,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         audioFadeInDuration = sp.audioFadeInDuration,
         audioFadeOutDuration = sp.audioFadeOutDuration,
         shortRandom = sp.shortRandom,
+        shortAutoLoadProgress = sp.shortAutoLoadProgress,
+        longVideoPortrait = sp.labLongVideoPortrait,
         shortKeepPortrait = sp.shortKeepPortrait,
         shortTitleStrategy = sp.shortTitleStrategy,
         shortTitleDelimiter = sp.shortTitleDelimiter ?: "-",
@@ -338,7 +343,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun readLibrary() = LibrarySettingsState(
         videoDetailMode = sp.videoDetailMode,
-        coverRatio = sp.coverRatio ?: DEFAULT_COVER_RATIO
+        coverRatio = sp.coverRatio ?: DEFAULT_COVER_RATIO,
+        coverShowHidden = sp.coverPickerShowHidden
     )
 
     private fun readKernel() = KernelSettingsState(
@@ -373,10 +379,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     private fun readLab() = LabSettingsState(
-        longVideoPortrait = sp.labLongVideoPortrait,
         autoPlayOnLaunch = sp.autoPlayOnLaunch,
-        shortAutoLoadProgress = sp.shortAutoLoadProgress,
-        coverShowHidden = sp.coverPickerShowHidden,
+        shortVideoBlurBackground = sp.labShortVideoBlurBackground,
         mpvSmbPlayback = sp.labMpvSmbPlayback,
         debugMode = sp.debugMode
     )

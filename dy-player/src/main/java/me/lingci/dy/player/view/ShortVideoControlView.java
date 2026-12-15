@@ -1,14 +1,7 @@
 package me.lingci.dy.player.view;
 
 import android.annotation.SuppressLint;
-import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
-import android.os.Bundle;
-import android.os.BatteryManager;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.GestureDetector;
 import android.view.LayoutInflater;
@@ -25,7 +18,8 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.google.common.collect.Lists;
 
@@ -58,17 +52,6 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
 
     private final LayoutShortVideoControlViewBinding mBinding;
 
-    private BatteryReceiver mBatteryReceiver;
-    private boolean mIsRegister = false;
-    private final Handler mTimeHandler = new Handler(Looper.getMainLooper());
-    private final Runnable mTimeTickRunnable = new Runnable() {
-        @Override
-        public void run() {
-            mBinding.tvTime.setText(PlayerUtils.getCurrentSystemTime());
-            mTimeHandler.postDelayed(this, 60_000L);
-        }
-    };
-
     private ControlWrapper mControlWrapper;
     private final int mScaledTouchSlop;
 
@@ -91,6 +74,10 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
     }
     private boolean mIsSpeedLocked = false;
     private int mSeekPosition = -1;
+    private int mTopInset = -1;
+    private int mBottomInset = -1;
+    private int mTopInfoBaseMargin;
+    private int mTitleBaseBottomMargin;
     private boolean mFirstTouch;
     private boolean mChangePosition;
     private float mAccumDX;
@@ -149,6 +136,19 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
         mGestureDetector = new GestureDetector(getContext(), this);
         mScaleGestureDetector = new ScaleGestureDetector(getContext(), this);
         mBinding = LayoutShortVideoControlViewBinding.inflate(LayoutInflater.from(getContext()), this, true);
+        mTopInfoBaseMargin = ((ViewGroup.MarginLayoutParams) mBinding.layoutTopInfo.getLayoutParams()).topMargin;
+        mTitleBaseBottomMargin = ((ViewGroup.MarginLayoutParams) mBinding.tvTitle.getLayoutParams()).bottomMargin;
+        // 页面内容铺满到屏幕边缘后，顶部控件避开状态栏/挖孔，底部控件避开导航栏
+        ViewCompat.setOnApplyWindowInsetsListener(this, (v, insets) -> {
+            int top = Math.max(
+                    insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout()).top,
+                    insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()).top);
+            int bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout()).bottom;
+            applyInsets(top, bottom);
+            return insets;
+        });
         //LayoutInflater.from(getContext()).inflate(R.layout.layout_tiktok_control_view, this, true);
         mScaledTouchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
         mBinding.ivBack.setOnClickListener(v -> {
@@ -187,7 +187,6 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
                 mOnShortVideoListener.onMoreAction();
             }
         });
-        mBatteryReceiver = new BatteryReceiver(mBinding.tvBattery);
         // 构造时根据全局沉浸态决定 UI 初始状态，避免滑动时相邻 item 先显示后隐藏
         if (globalImmersiveMode) {
             hideAllControlUi();
@@ -249,36 +248,10 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
         this.mOnShortVideoListener = onShortVideoListener;
     }
 
-    @SuppressLint("SetTextI18n")
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (!mIsRegister && mBatteryReceiver != null) {
-            ContextCompat.registerReceiver(getContext(), mBatteryReceiver,
-                    new IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-                    ContextCompat.RECEIVER_NOT_EXPORTED);
-            mIsRegister = true;
-        }
-        // 主动查询当前电量，不依赖 sticky broadcast 立即回放（首个 item 注册时机早于 Activity 完全激活，sticky 可能延迟）
-        BatteryManager bm = (BatteryManager) getContext().getSystemService(Context.BATTERY_SERVICE);
-        if (bm != null) {
-            int percent = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-            if (percent >= 0) {
-                mBinding.tvBattery.setText(percent + "%");
-            }
-        }
-        mBinding.tvTime.setText(PlayerUtils.getCurrentSystemTime());
-        mTimeHandler.postDelayed(mTimeTickRunnable, 60_000L);
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        if (mIsRegister) {
-            getContext().unregisterReceiver(mBatteryReceiver);
-            mIsRegister = false;
-        }
-        mTimeHandler.removeCallbacks(mTimeTickRunnable);
+        ViewCompat.requestApplyInsets(this);
     }
 
     public void setOnVideoTransformChangedListener(OnVideoTransformChangedListener listener) {
@@ -660,8 +633,6 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
         mBinding.ivMore.setVisibility(GONE);
         mBinding.playBtn.setVisibility(GONE);
         mBinding.ivFull.setVisibility(GONE);
-        mBinding.tvTime.setVisibility(GONE);
-        mBinding.tvBattery.setVisibility(GONE);
         mBinding.tvNetworkSpeed.setVisibility(GONE);
         mBinding.ivBack.setVisibility(GONE);
     }
@@ -696,8 +667,6 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
         mBinding.tvPage.setVisibility(PlayerInitializer.Player.INSTANCE.getShortShowPager() ? VISIBLE : GONE);
         mBinding.playSeekbar.setVisibility(PlayerInitializer.Player.INSTANCE.getShortShowSeekbar() ? VISIBLE : GONE);
         mBinding.ivMore.setVisibility(PlayerInitializer.Player.INSTANCE.getShortShowMore() ? VISIBLE : GONE);
-        mBinding.tvTime.setVisibility(VISIBLE);
-        mBinding.tvBattery.setVisibility(VISIBLE);
         mBinding.tvNetworkSpeed.setVisibility(mNetworkPlayback ? VISIBLE : GONE);
         mBinding.ivBack.setVisibility(VISIBLE);
         updateNetworkSpeed();
@@ -1110,28 +1079,40 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
         return null;
     }
 
+    private void applyInsets(int topInset, int bottomInset) {
+        if (topInset < 0) topInset = 0;
+        if (bottomInset < 0) bottomInset = 0;
+        if (mTopInset != topInset) {
+            mTopInset = topInset;
+            setTopMargin(mBinding.ivBack, topInset);
+            setTopMargin(mBinding.layoutTopInfo, mTopInfoBaseMargin + topInset);
+            setTopMargin(mBinding.layoutSpeedBar, topInset);
+        }
+        if (mBottomInset != bottomInset) {
+            mBottomInset = bottomInset;
+            setBottomMargin(mBinding.tvTitle, mTitleBaseBottomMargin + bottomInset);
+        }
+    }
+
+    private static void setTopMargin(View view, int topMargin) {
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+        if (params.topMargin == topMargin) return;
+        params.topMargin = topMargin;
+        view.setLayoutParams(params);
+    }
+
+    private static void setBottomMargin(View view, int bottomMargin) {
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+        if (params.bottomMargin == bottomMargin) return;
+        params.bottomMargin = bottomMargin;
+        view.setLayoutParams(params);
+    }
+
     private void notifyVideoTransformChanged() {
         if (mOnVideoTransformChangedListener != null) {
             mOnVideoTransformChangedListener.onVideoTransformChanged();
         }
     }
 
-    private static class BatteryReceiver extends BroadcastReceiver {
-        private final android.widget.TextView pow;
-
-        BatteryReceiver(android.widget.TextView pow) {
-            this.pow = pow;
-        }
-
-        @SuppressLint("SetTextI18s")
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-            int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-            if (level < 0 || scale <= 0) return;
-            int percent = level * 100 / scale;
-            pow.setText(percent + "%");
-        }
-    }
 
 }

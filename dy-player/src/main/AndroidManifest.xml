@@ -91,7 +91,7 @@
             android:autoRemoveFromRecents="false"
             android:supportsPictureInPicture="true"
             android:exported="true"
-            android:theme="@style/Theme.App.Translucent">
+            android:theme="@style/Theme.App.LongVideo">
 
             <intent-filter> <!-- Media protocols -->
                 <action android:name="android.intent.action.VIEW" />

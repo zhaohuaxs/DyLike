@@ -75,7 +75,7 @@ fun ShortSettingsSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
         ) {
-            ImmersiveDialogEffect()
+            TransparentDialogBarsEffect()
             Text(
                 text = "倍数设置",
                 style = MaterialTheme.typography.titleMedium,

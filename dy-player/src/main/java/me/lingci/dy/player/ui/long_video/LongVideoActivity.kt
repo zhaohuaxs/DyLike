@@ -189,7 +189,7 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
                     }
                     val intent = Intent(context, LongVideoActivity::class.java)
                     intent.putExtra(KEY_BUNDLE, bundle)
-                    context.startActivity(intent)
+                    AppUtil.launchWithPlayerCurtain(context, intent)
                 }
             }
         }
@@ -488,6 +488,7 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppUtil.applyPlayerSystemBars(this)
         pendingBgReclaim = savedInstanceState != null && !isChangingConfigurations
         // 竖屏模式：尽早锁定竖屏，避免 Manifest 的 landscape 启动后旋转闪烁
         if (spUtil.labLongVideoPortrait) {

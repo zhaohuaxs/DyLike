@@ -75,7 +75,7 @@ fun ShortCommentSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp)
         ) {
-            ImmersiveDialogEffect()
+            TransparentDialogBarsEffect()
             Text(
                 text = "评论",
                 style = MaterialTheme.typography.titleLarge,

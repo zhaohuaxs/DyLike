@@ -15,13 +15,17 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import me.lingci.dy.player.util.AppUtil
 
 @Composable
 fun DyLikeTheme(
@@ -54,9 +58,23 @@ fun DyLikeTheme(
     }
     val scheme = remember(colors) { dyLikeScheme(colors) }
     val view = LocalView.current
-    SideEffect {
-        if (!view.isInEditMode) {
-            context.findActivity()?.window?.let { applySystemBarAppearance(it, view, dark) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, view, dark) {
+        val activity = context.findActivity()
+        val window = if (view.isInEditMode) null else activity?.window
+        if (activity == null || window == null) {
+            onDispose {}
+        } else {
+            applySystemBarAppearance(window, view, dark)
+            // 播放页启动时宿主会加上黑幕并切黑系统栏，返回前台后恢复主题系统栏并撤掉黑幕。
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    AppUtil.dismissPlayerCurtain(activity)
+                    applySystemBarAppearance(window, view, dark)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
     }
     CompositionLocalProvider(

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import android.net.Uri
 import android.content.IntentFilter
 import android.content.res.Configuration
@@ -13,13 +14,19 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
+import android.view.TextureView
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
@@ -27,6 +34,7 @@ import androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.lingci.dy.player.PlayerApp
@@ -120,6 +128,10 @@ class ShortVideoActivity : BaseActivity() {
         private const val COMPLETION_THRESHOLD = 1000L
         // 播放进度落库心跳：略短于 PlayHelper 的 6 秒节流窗口，保证每个窗口至少落一次
         private const val PROGRESS_TICK_MS = 5000L
+        // 首帧模糊背景：等 TextureView 合成首帧后再截，失败按固定节奏重试，避免阻塞起播回调
+        private const val BLUR_CAPTURE_DELAY_MS = 100L
+        private const val BLUR_CAPTURE_RETRY_DELAY_MS = 120L
+        private const val BLUR_CAPTURE_MAX_ATTEMPTS = 4
 
         fun start(context: Context, list: ArrayList<VideoData>, index: Int, history: Boolean) {
             val i = Intent(context, ShortVideoActivity::class.java)
@@ -393,14 +405,78 @@ class ShortVideoActivity : BaseActivity() {
         // 短视频页只有竖屏布局：默认尽早锁竖屏，避免系统自动旋转把 feed 转成未适配的横屏。
         applyOrientationPolicy()
         AppUtil.setStatusBarTransparent(this)
-        hideSysBar()
+        extendIntoDisplayCutout()
+        applySystemBarsVisibility(!isImmersiveActive())
         mBinding = ActivityShortVideoBinding.inflate(layoutInflater)
         setContentView(mBinding.root)
+        clearDecorSystemWindowInsets()
         setupComposeDialogs()
         // 播放器视图必须在任何生命周期回调与用户交互回调之前完成构造，
         // 消除异步 initData（KEY_TEMP 路径）未完成时 onPause 等回调访问 mVideoView 的 lateinit 竞态
         ensureVideoViewConstructed()
         init()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extendIntoDisplayCutout() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+    }
+
+    /**
+     * AppCompat 子装饰(action_bar_root)自带 fitsSystemWindows=true，
+     * 沉浸全屏下仍会按状态栏高度给内容加顶部 padding，露出黑色窗口底色；
+     * 清掉它让页面内容与模糊背景铺到屏幕顶端。
+     */
+    private fun clearDecorSystemWindowInsets() {
+        val content = findViewById<View>(android.R.id.content) ?: return
+        var parent = content.parent
+        while (parent is ViewGroup && parent !== window.decorView) {
+            if (parent.fitsSystemWindows) {
+                parent.fitsSystemWindows = false
+                parent.setPadding(0, 0, 0, 0)
+            }
+            parent = parent.parent
+        }
+    }
+
+    private fun isImmersiveActive(): Boolean =
+        !spUtil.showSysBar && ShortVideoControlView.isGlobalImmersive()
+
+    /**
+     * 默认显示透明状态栏/导航栏，内容仍由 decorFitsSystemWindows=false 铺满边到边；
+     * 开启沉浸体验并进入沉浸后隐藏系统栏，点击屏幕退出沉浸时再恢复为透明显示。
+     */
+    @Suppress("DEPRECATION")
+    private fun applySystemBarsVisibility(visible: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (visible) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        } else {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        Log.d(TAG, "system bars visible=$visible")
+    }
+
+    private fun hasOpenDialog(state: ShortVideoDialogState): Boolean {
+        return state.settingsVisible ||
+            state.timerVisible ||
+            state.moreVisible ||
+            state.commentRequest != null ||
+            state.renameRequest != null ||
+            state.deleteRequest != null
     }
 
     private fun setupComposeDialogs() {
@@ -450,16 +526,15 @@ class ShortVideoActivity : BaseActivity() {
     private fun updateDialogState(transform: (ShortVideoDialogState) -> ShortVideoDialogState) {
         val next = transform(shortVideoDialogState)
         shortVideoDialogState = next
-        // Dialog 使用独立 Window；关闭后把 Activity 自己的系统栏状态重新压回沉浸，
-        // 避免输入法或弹窗 Window 退出时把状态栏/导航栏带出来。
-        if (!next.settingsVisible &&
-            !next.timerVisible &&
-            !next.moreVisible &&
-            next.commentRequest == null &&
-            next.renameRequest == null &&
-            next.deleteRequest == null
-        ) {
-            hideSysBar()
+        if (hasOpenDialog(next)) {
+            // 弹窗打开期间取消自动沉浸，避免控制层和系统栏在弹窗背后被隐藏
+            cancelImmersive()
+        } else {
+            // 弹窗关闭后按当前沉浸状态恢复 Activity 系统栏，不再无条件隐藏
+            applySystemBarsVisibility(!isImmersiveActive())
+            if (!isImmersiveActive()) {
+                scheduleImmersive()
+            }
         }
     }
 
@@ -486,7 +561,9 @@ class ShortVideoActivity : BaseActivity() {
         mVideoView.start()
         cancelImmersive()
         activeShortVideoControlView?.exitImmersive()
-        scheduleImmersive()
+        if (!hasOpenDialog(shortVideoDialogState)) {
+            scheduleImmersive()
+        }
     }
 
     /** 设置弹窗里点“定时关闭”：先收起设置，再打开定时关闭选择。 */
@@ -802,6 +879,9 @@ class ShortVideoActivity : BaseActivity() {
         applyConfiguredPlaybackCore()
         mVideoView.setLooping(PlayerInitializer.Player.shortAutoNext.not())
         mController = ShortVideoController(this)
+        // 短视频页常驻沉浸全屏，内容需铺到状态栏/挖孔区；
+        // 关闭播放器自带的刘海适配，避免它在 PLAYER_NORMAL 时把窗口改回刘海避让模式而产生顶部黑边
+        mController.setAdaptCutout(false)
         subtitleControlView = SubtitleControlView(this)
         subtitleDockController = SubtitleDockController(
             context = this,
@@ -847,6 +927,7 @@ class ShortVideoActivity : BaseActivity() {
                         updateSubtitleDocking()
                         // 退出全屏后重新按设置应用方向策略：开关关闭时不能残留退出全屏写入的 PORTRAIT。
                         applyOrientationPolicy(force = true)
+                        applySystemBarsVisibility(!isImmersiveActive())
                         if (isLandscape) {
                             isLandscape = false
                             mViewPagerImpl.scrollToPosition(mCurPos)
@@ -858,6 +939,7 @@ class ShortVideoActivity : BaseActivity() {
                         isUserScroll.set(false)
                         isLandscape = true
                         updateSubtitleDocking()
+                        applySystemBarsVisibility(false)
                         mViewPagerImpl.scrollToPosition(mCurPos)
                     }
                 }
@@ -876,6 +958,7 @@ class ShortVideoActivity : BaseActivity() {
                     onPlayStart()
                     scheduleMediaLastPlayedUpdate(mCurPos)
                     preloadNext()
+                    scheduleBlurBackground(mCurPos, targetView, playRequests.current)
                 }
                 if (playState == VideoView.STATE_PAUSED) {
                     logAndCache(TAG, "D", "STATE_PAUSED: pos=$mCurPos")
@@ -1048,7 +1131,7 @@ class ShortVideoActivity : BaseActivity() {
             }
 
             override fun onChangeSysBar(show: Boolean) {
-                // 系统栏始终隐藏(竖向全屏)，沉浸不再切换系统栏显隐
+                applySystemBarsVisibility(show)
             }
 
             override fun onSingleTap() {
@@ -1094,6 +1177,7 @@ class ShortVideoActivity : BaseActivity() {
     }
 
     private fun applyPlaybackCoreForTo(videoView: CustomVideoView, core: DyPlayerCore) {
+        applyBlurBackgroundModeTo(videoView)
         val currentCore = DyPlayerCoreRegistry.resolveCore(core)
         if (currentCore == DyPlayerCore.MPV) {
             if (!spUtil.labMpvSpecialRender) {
@@ -1118,6 +1202,7 @@ class ShortVideoActivity : BaseActivity() {
     }
 
     private fun applyConfiguredPlaybackCoreTo(videoView: CustomVideoView) {
+        applyBlurBackgroundModeTo(videoView)
         val currentCore = DyPlayerCoreRegistry.resolveCore(spUtil.shortDyPlayerCore)
         if (currentCore == DyPlayerCore.MPV) {
             if (!spUtil.labMpvSpecialRender) {
@@ -1146,6 +1231,131 @@ class ShortVideoActivity : BaseActivity() {
             videoView.setRenderViewFactory(ShortVideoRenderViewFactory.create())
         } else {
             videoView.setRenderViewFactory(TextureRenderViewFactory.create())
+        }
+    }
+
+    /**
+     * 实验室开关「短视频模糊背景」：开启时播放器容器透明，让页面底层的模糊图从黑边区域透出；
+     * 关闭时保持原来的纯黑底。
+     */
+    private fun applyBlurBackgroundModeTo(videoView: CustomVideoView) {
+        videoView.setPlayerBackgroundColor(
+            if (spUtil.labShortVideoBlurBackground) {
+                android.graphics.Color.TRANSPARENT
+            } else {
+                android.graphics.Color.BLACK
+            }
+        )
+    }
+
+    /**
+     * 从首帧渲染结果生成静态毛玻璃背景，铺在页面最底层。
+     *
+     * 默认开关关闭时不执行任何抓帧；开启时仅在 TextureView 渲染链上工作：
+     * 渲染视图已经按视频比例定尺寸，只有留黑边时底层毛玻璃才会露出来，铺满时被视频盖住。
+     * 每次切视频只抓一次，预载首帧就绪时顺手准备，避免滑入后背景延迟出现。
+     */
+    private fun scheduleBlurBackground(
+        position: Int,
+        targetView: CustomVideoView,
+        request: PlayRequest?
+    ) {
+        if (!spUtil.labShortVideoBlurBackground) return
+        if (position !in mVideoList.indices) return
+        // MPV 专用 Render（SurfaceView）与 GL 超分视图无法直接读帧，首版只支持 TextureView
+        if (targetView.getRenderTransformView() !is TextureView) return
+        val mediaId = stableMediaId(mVideoList[position])
+        if (findViewHolderByPosition(position)?.hasBlurBackgroundFor(mediaId) == true) return
+
+        lifecycleScope.launch {
+            delay(BLUR_CAPTURE_DELAY_MS)
+            repeat(BLUR_CAPTURE_MAX_ATTEMPTS) { attempt ->
+                if (!isBlurCaptureValid(position, targetView, mediaId, request)) return@launch
+                val holder = findViewHolderByPosition(position) ?: return@launch
+                if (holder.boundVideoId != mediaId) return@launch
+                if (holder.hasBlurBackgroundFor(mediaId)) return@launch
+                val frame = captureBlurSource(targetView)
+                if (frame != null) {
+                    val blurred = withContext(Dispatchers.Default) {
+                        try {
+                            FirstFrameBlur.buildFrostedBackground(frame)
+                        } finally {
+                            frame.recycle()
+                        }
+                    }
+                    if (blurred == null) return@launch
+                    if (!isBlurCaptureValid(position, targetView, mediaId, request)) {
+                        blurred.recycle()
+                        return@launch
+                    }
+                    val currentHolder = findViewHolderByPosition(position)
+                    if (currentHolder !== holder || holder.boundVideoId != mediaId) {
+                        blurred.recycle()
+                        return@launch
+                    }
+                    holder.showBlurBackground(blurred, mediaId)
+                    logAndCache(TAG, "D", "blur background ready: pos=$position")
+                    return@launch
+                }
+                if (attempt < BLUR_CAPTURE_MAX_ATTEMPTS - 1) {
+                    delay(BLUR_CAPTURE_RETRY_DELAY_MS)
+                }
+            }
+        }
+    }
+
+    private fun isBlurCaptureValid(
+        position: Int,
+        targetView: CustomVideoView,
+        mediaId: String,
+        request: PlayRequest?
+    ): Boolean {
+        if (!spUtil.labShortVideoBlurBackground || isFinishing || isDestroyed) return false
+        if (position !in mVideoList.indices || stableMediaId(mVideoList[position]) != mediaId) return false
+        if (request != null && !playRequests.isCurrent(request)) return false
+        if (mCurPos == position && mVideoView === targetView) return true
+        return mNextPreloadedPos == position && mNextVideoView === targetView
+    }
+
+    private fun captureBlurSource(targetView: CustomVideoView): Bitmap? {
+        val renderView = targetView.getRenderTransformView() as? TextureView ?: return null
+        if (!renderView.isAvailable || renderView.width <= 0 || renderView.height <= 0) return null
+        val (width, height) = FirstFrameBlur.captureSize(renderView.width, renderView.height)
+        return try {
+            renderView.getBitmap(width, height)?.takeIf(::hasFrameContent)
+        } catch (t: Throwable) {
+            Log.d(TAG, "blur capture frame failed: ${t.message}")
+            null
+        }
+    }
+
+    private fun hasFrameContent(bitmap: Bitmap): Boolean {
+        if (bitmap.width <= 0 || bitmap.height <= 0) return false
+        // 首帧尚未上屏时 getBitmap 可能拿到全透明位图，此时交还重试等待下一帧
+        return (bitmap.getPixel(bitmap.width / 2, bitmap.height / 2) ushr 24) != 0
+    }
+
+    /** 设置页改完开关返回短视频页时同步生效：关闭就清掉已显示背景，开启则给当前视频补抓首帧。 */
+    private fun syncBlurBackgroundSetting() {
+        if (!::mVideoView.isInitialized) return
+        val enabled = spUtil.labShortVideoBlurBackground
+        applyBlurBackgroundModeTo(mVideoView)
+        mNextVideoView?.let(::applyBlurBackgroundModeTo)
+        if (!enabled) {
+            clearAllBlurBackgrounds()
+            return
+        }
+        val request = playRequests.current ?: return
+        if (mCurPos in mVideoList.indices) {
+            scheduleBlurBackground(mCurPos, mVideoView, request)
+        }
+    }
+
+    private fun clearAllBlurBackgrounds() {
+        if (!::mViewPagerImpl.isInitialized) return
+        for (i in 0 until mViewPagerImpl.childCount) {
+            val holder = mViewPagerImpl.getChildAt(i).tag as? ShortVideoAdapter.ViewHolder ?: continue
+            holder.clearBlurBackground()
         }
     }
 
@@ -1324,6 +1534,7 @@ class ShortVideoActivity : BaseActivity() {
                     nextView.setMute(true)
                     mNextPreloadedPos = nextPos
                     logAndCache(TAG, "D", "preload ready: pos=$nextPos")
+                    scheduleBlurBackground(nextPos, nextView, null)
                 }
                 if (playState == VideoView.STATE_ERROR) {
                     mNextPreloadedPos = -1
@@ -1348,7 +1559,7 @@ class ShortVideoActivity : BaseActivity() {
         if (nextHolder != null) {
             nextHolder.shortVideoControlView.setNetworkPlayback(videoBean.isNetworkPlayback())
             removeViewFormParent(nextView)
-            nextHolder.playerContainer.addView(nextView, 0)
+            nextHolder.addPlayerView(nextView)
         }
 
         mNextPreloadJob = lifecycleScope.launch {
@@ -1473,7 +1684,7 @@ class ShortVideoActivity : BaseActivity() {
             // 切换时确保宿主就是当前页的 playerContainer，否则会出现有声音无画面。
             if (nextView.parent !== holder.playerContainer) {
                 removeViewFormParent(nextView)
-                holder.playerContainer.addView(nextView, 0)
+                holder.addPlayerView(nextView)
             }
             val displayTitle = formatShortTitle(mVideoList[position].name)
             mController.setTitle(displayTitle)
@@ -1591,7 +1802,7 @@ class ShortVideoActivity : BaseActivity() {
 
         mVideoView.suppressVideoForSwitch()
         removeViewFormParent(mVideoView)
-        holder.playerContainer.addView(mVideoView, 0)
+        holder.addPlayerView(mVideoView)
 
 
         val displayTitle = formatShortTitle(videoBean.name)
@@ -2027,7 +2238,7 @@ class ShortVideoActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        hideSysBar()
+        applySystemBarsVisibility(!isImmersiveActive())
         // 从设置页返回时让「保持竖屏」开关立即生效；全屏态不打断用户手动进入的横屏。
         if (!::mVideoView.isInitialized || !mVideoView.isFullScreen) {
             applyOrientationPolicy()
@@ -2039,6 +2250,7 @@ class ShortVideoActivity : BaseActivity() {
         timerCloseController.onResume()
         // 注册超分开关广播接收器（让设置页和 adb 都能在短视频页切换 FSR）
         registerSuperResolutionReceiver()
+        syncBlurBackgroundSetting()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

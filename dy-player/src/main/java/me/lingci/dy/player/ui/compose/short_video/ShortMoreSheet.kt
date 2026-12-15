@@ -49,7 +49,7 @@ fun ShortMoreSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp)
         ) {
-            ImmersiveDialogEffect()
+            TransparentDialogBarsEffect()
             MoreActionRow(
                 iconRes = R.drawable.ic_drive_file_rename_outline_24,
                 label = stringResource(R.string.action_rename),

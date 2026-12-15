@@ -27,6 +27,10 @@ data class PlaybackSettingsState(
     val audioFadeInDuration: Int = 1000,
     val audioFadeOutDuration: Int = 1000,
     val shortRandom: Boolean = true,
+    /** 切换短视频时是否恢复上次播放进度（关闭后从头播放） */
+    val shortAutoLoadProgress: Boolean = true,
+    /** 长视频是否默认进入竖屏播放 */
+    val longVideoPortrait: Boolean = false,
     /** 短视频页是否锁定竖屏（默认开启，关闭后跟随系统自动旋转） */
     val shortKeepPortrait: Boolean = true,
     /** 短视频标题策略，取值见 [me.lingci.dy.player.core.ShortTitleStrategy]；0 = 原始显示 */
@@ -47,7 +51,9 @@ data class PlaybackSettingsState(
 @Immutable
 data class LibrarySettingsState(
     val videoDetailMode: Boolean = false,
-    val coverRatio: String = "3:4"
+    val coverRatio: String = "3:4",
+    /** 封面选取是否显示隐藏目录与隐藏图片 */
+    val coverShowHidden: Boolean = false
 )
 
 /** Exo 网络路线：系统默认数据源 vs OkHttp（旧 useOkhttp 布尔开关的语义化表达） */
@@ -134,11 +140,9 @@ data class DanmakuSettingsState(
 
 @Immutable
 data class LabSettingsState(
-    val longVideoPortrait: Boolean = false,
     val autoPlayOnLaunch: Boolean = false,
-    val shortAutoLoadProgress: Boolean = true,
-    /** 封面选取是否显示隐藏目录与隐藏图片 */
-    val coverShowHidden: Boolean = false,
+    /** 短视频首帧高斯模糊背景：开启后视频不满屏时用首帧模糊画面填充留黑区域 */
+    val shortVideoBlurBackground: Boolean = false,
     /** SMB 源是否通过本地桥接交给 MPV 播放；关闭后 SMB 退回 Exo */
     val mpvSmbPlayback: Boolean = true,
     val debugMode: Boolean = false,

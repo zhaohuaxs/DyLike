@@ -3,6 +3,7 @@ package me.lingci.dy.player.util
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.database.Cursor
 import android.graphics.Bitmap
@@ -101,6 +102,69 @@ object AppUtil {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             activity.window.isNavigationBarContrastEnforced = false
             activity.window.isStatusBarContrastEnforced = false
+        }
+    }
+
+    private const val PLAYER_CURTAIN_TAG = "dy_player_curtain"
+
+    fun findHostActivity(context: Context): Activity? {
+        var current: Context = context
+        while (current is ContextWrapper) {
+            if (current is Activity) return current
+            current = current.baseContext
+        }
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    fun applyPlayerSystemBars(activity: Activity) {
+        val window = activity.window
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+    }
+
+    // 系统 Activity 转场会连同浅色详情页的状态栏一起调暗出灰帧；先铺全屏黑幕再启动，
+    // 让转场两端都是黑底，返回时由 DyLikeTheme 在 ON_RESUME 移除黑幕并恢复系统栏。
+    fun launchWithPlayerCurtain(context: Context, intent: Intent) {
+        val activity = findHostActivity(context)
+        val decor = activity?.window?.decorView as? ViewGroup
+        if (activity == null || decor == null) {
+            context.startActivity(intent)
+            return
+        }
+        decor.findViewWithTag<View>(PLAYER_CURTAIN_TAG)?.let(decor::removeView)
+        val curtain = View(activity).apply {
+            tag = PLAYER_CURTAIN_TAG
+            setBackgroundColor(Color.BLACK)
+            isClickable = true
+            alpha = 0f
+        }
+        decor.addView(curtain, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        applyPlayerSystemBars(activity)
+        curtain.animate()
+            .alpha(1f)
+            .setDuration(140L)
+            .withEndAction {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    activity.startActivity(intent)
+                }
+            }
+            .start()
+    }
+
+    fun dismissPlayerCurtain(activity: Activity) {
+        val decor = activity.window.decorView as? ViewGroup ?: return
+        decor.findViewWithTag<View>(PLAYER_CURTAIN_TAG)?.let {
+            it.animate().cancel()
+            decor.removeView(it)
         }
     }
 

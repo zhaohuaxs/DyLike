@@ -60,7 +60,7 @@ fun TimerCloseSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
         ) {
-            ImmersiveDialogEffect()
+            TransparentDialogBarsEffect()
             Text(
                 text = stringResource(R.string.hint_timer_close),
                 style = MaterialTheme.typography.titleMedium,
@@ -110,7 +110,7 @@ fun TimerCloseSheet(
             title = { Text(stringResource(R.string.hint_timer_close)) },
             text = {
                 Column {
-                    ImmersiveDialogEffect()
+                    TransparentDialogBarsEffect()
                     OutlinedTextField(
                         value = customText,
                         onValueChange = {

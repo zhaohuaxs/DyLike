@@ -35,7 +35,7 @@ fun ShortRenameDialog(
         title = { Text(stringResource(R.string.hint_rename)) },
         text = {
             Column {
-                ImmersiveDialogEffect()
+                TransparentDialogBarsEffect()
                 OutlinedTextField(
                     value = name,
                     onValueChange = {
@@ -86,7 +86,7 @@ fun ShortDeleteVideoDialog(
         title = { Text(stringResource(R.string.hint_delete_video)) },
         text = {
             Column {
-                ImmersiveDialogEffect()
+                TransparentDialogBarsEffect()
                 Text(stringResource(R.string.hint_delete_video_desc))
             }
         },

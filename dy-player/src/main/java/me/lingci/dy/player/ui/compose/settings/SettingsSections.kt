@@ -89,6 +89,13 @@ fun LazyListScope.playbackSettings(
     }
     item {
         ToggleRow(
+            stringResource(R.string.hint_lab_short_auto_load_progress),
+            stringResource(R.string.hint_lab_short_auto_load_progress_desc),
+            state.shortAutoLoadProgress
+        ) { onChange(state.copy(shortAutoLoadProgress = it)) }
+    }
+    item {
+        ToggleRow(
             stringResource(R.string.hint_short_keep_portrait),
             stringResource(R.string.hint_short_keep_portrait_desc),
             state.shortKeepPortrait
@@ -159,6 +166,13 @@ fun LazyListScope.playbackSettings(
             stringResource(R.string.hint_long_video_pip_desc),
             state.longVideoPip
         ) { onChange(state.copy(longVideoPip = it)) }
+    }
+    item {
+        ToggleRow(
+            stringResource(R.string.hint_lab_long_video_portrait),
+            stringResource(R.string.hint_lab_long_video_portrait_desc),
+            state.longVideoPortrait
+        ) { onChange(state.copy(longVideoPortrait = it)) }
     }
     item {
         ToggleRow(
@@ -439,6 +453,13 @@ fun LazyListScope.librarySettings(
             selected = state.coverRatio
         ) { onChange(state.copy(coverRatio = it)) }
     }
+    item {
+        ToggleRow(
+            stringResource(R.string.hint_lab_cover_show_hidden),
+            stringResource(R.string.hint_lab_cover_show_hidden_desc),
+            state.coverShowHidden
+        ) { onChange(state.copy(coverShowHidden = it)) }
+    }
 
 }
 
@@ -601,13 +622,6 @@ fun LazyListScope.labSettings(
 ) {
     item {
         ToggleRow(
-            stringResource(R.string.hint_lab_long_video_portrait),
-            stringResource(R.string.hint_lab_long_video_portrait_desc),
-            state.longVideoPortrait
-        ) { onChange(state.copy(longVideoPortrait = it)) }
-    }
-    item {
-        ToggleRow(
             stringResource(R.string.hint_lab_auto_play_on_launch),
             stringResource(R.string.hint_lab_auto_play_on_launch_desc),
             state.autoPlayOnLaunch
@@ -615,17 +629,10 @@ fun LazyListScope.labSettings(
     }
     item {
         ToggleRow(
-            stringResource(R.string.hint_lab_short_auto_load_progress),
-            stringResource(R.string.hint_lab_short_auto_load_progress_desc),
-            state.shortAutoLoadProgress
-        ) { onChange(state.copy(shortAutoLoadProgress = it)) }
-    }
-    item {
-        ToggleRow(
-            stringResource(R.string.hint_lab_cover_show_hidden),
-            stringResource(R.string.hint_lab_cover_show_hidden_desc),
-            state.coverShowHidden
-        ) { onChange(state.copy(coverShowHidden = it)) }
+            stringResource(R.string.hint_lab_short_video_blur_background),
+            stringResource(R.string.hint_lab_short_video_blur_background_desc),
+            state.shortVideoBlurBackground
+        ) { onChange(state.copy(shortVideoBlurBackground = it)) }
     }
     item {
         // SMB 源在 MPV 内核下需要走本地 HTTP 桥；这里留一个回滚开关，关闭后 SMB 退回 Exo

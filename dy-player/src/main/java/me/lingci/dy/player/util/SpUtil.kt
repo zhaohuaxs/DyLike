@@ -353,6 +353,9 @@ open class SpUtil(context: Context) : SpBase(context) {
     // 实验室开关：短视频自动加载播放进度（开启时恢复上次进度，关闭时每次从头播放）
     var shortAutoLoadProgress by SPManager.boolean(true)
 
+    // 实验室开关：短视频首帧高斯模糊背景（开启后视频不满屏时用首帧模糊画面填充留黑区域）
+    var labShortVideoBlurBackground by SPManager.boolean(false)
+
     // 实验室开关：封面选取是否显示隐藏目录与隐藏图片（仅影响封面选择器，默认关闭）
     var coverPickerShowHidden by SPManager.boolean(false)
 
