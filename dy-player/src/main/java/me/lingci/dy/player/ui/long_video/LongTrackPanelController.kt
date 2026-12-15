@@ -19,7 +19,7 @@ import java.io.File
  * 长视频音轨/字幕轨面板控制器。
  *
  * Activity 仍负责从播放器查询 capability/provider；这里仅消费统一的轨道快照，负责面板展示、
- * 用户选轨、外部字幕入口以及字幕 cue 监听器的开关。
+ * 用户选轨、外部音轨/字幕入口以及字幕 cue 监听器的开关。
  */
 class LongTrackPanelController(
     private val spUtil: SpUtil,
@@ -29,6 +29,7 @@ class LongTrackPanelController(
     private val getCapabilities: () -> PlayerCapabilities,
     private val getMediaTrackController: () -> MediaTrackController?,
     private val hasSubtitleCueProvider: () -> Boolean,
+    private val addExternalAudio: (uri: Uri, mimeType: String?, title: String?) -> Boolean,
     private val addExternalSubtitle: (uri: Uri, mimeType: String?, title: String?) -> Boolean,
     private val attachSubtitleCueListener: () -> Unit,
     private val clearSubtitleCueListener: () -> Unit
@@ -67,6 +68,11 @@ class LongTrackPanelController(
                     }
                 }
             }
+        }
+        trackPanelControlView.setOnAudioFileSelectedListener { filePath ->
+            Log.d(this, "audio file selected", filePath)
+            val file = File(filePath)
+            addExternalAudio(Uri.fromFile(file), null, file.name)
         }
         trackPanelControlView.setOnSubtitleFileSelectedListener { filePath ->
             val mimeType = TrackPanelControlView.getSubtitleMimeType(filePath)
@@ -126,15 +132,20 @@ class LongTrackPanelController(
         }
     }
 
-    /** 根据播放器能力控制“轨道”入口显隐，避免 UI 直接判断具体播放内核。 */
+    /** 根据播放器能力控制“轨道”入口与外部轨道添加入口显隐，避免 UI 直接判断具体播放内核。 */
     fun updateEntryByCapabilities() {
         // Entry visibility is capability-driven rather than core-name-driven so future backends can
         // expose track support without adding more Exo/MPV checks in the UI.
-        if (getCapabilities().canListTracks) {
+        val capabilities = getCapabilities()
+        if (capabilities.canListTracks) {
             longVideoControlView.useTrack()
         } else {
             longVideoControlView.unTrack()
         }
+        trackPanelControlView.setExternalTrackCapabilities(
+            canAddAudio = capabilities.canAddExternalAudio,
+            canAddSubtitle = capabilities.canAddExternalSubtitle,
+        )
     }
 
     private fun findTrackKey(type: MediaTrackType, id: String): MediaTrackKey? {

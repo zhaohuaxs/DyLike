@@ -39,6 +39,8 @@ open class SpBase(context: Context) {
 
     var lastSubtitleFolder by SPManager.string("")
 
+    var lastAudioFolder by SPManager.string("")
+
     var preferredAudioLanguage by SPManager.string("ja")
     var preferredSubtitleLanguage by SPManager.string("zh")
     var subtitleFont by SPManager.string("")

@@ -8,7 +8,7 @@ import me.lingci.lib.player.track.MediaTrackType
 import me.lingci.lib.player.widget.component.SubtitleControlView
 
 /**
- * Common external subtitle entry point for both playback pages.
+ * Common external subtitle/audio entry point for both playback pages.
  *
  * Activities still own capability lookup because that depends on their current video view, while
  * this helper keeps the add-track request and cue-listener wiring identical across pages.
@@ -70,6 +70,26 @@ object ExternalSubtitleLoader {
             }
             onResult(success)
         }
+    }
+
+    /** Adds and selects an external audio track; audio needs no subtitle cue bridge. */
+    fun addAudio(
+        externalTrackController: ExternalTrackController?,
+        uri: Uri,
+        mimeType: String? = null,
+        title: String? = null,
+        headers: Map<String, String> = emptyMap(),
+    ): Boolean {
+        return externalTrackController?.addExternalTrack(
+            ExternalTrackRequest(
+                type = MediaTrackType.AUDIO,
+                uri = uri,
+                mimeType = mimeType,
+                title = title,
+                selectAfterAdd = true,
+                headers = headers,
+            )
+        ) == true
     }
 
     /** Routes decoded subtitle cues into the shared subtitle overlay. */

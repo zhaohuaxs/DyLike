@@ -91,6 +91,8 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
     private var trackSelector: DefaultTrackSelector
     private var pendingSelectSubtitle = false
     private var pendingTextTrackSnapshot: Set<String> = emptySet()
+    private var pendingSelectAudio = false
+    private var pendingAudioTrackSnapshot: Set<String> = emptySet()
     private var mediaTracksChangedListener: OnMediaTracksChangedListener? = null
     private var subtitleAttachStrategy: SubtitleAttachStrategy = SubtitleAttachStrategy.MERGE_SUBTITLE_SOURCE
     // Exo external audio/subtitle support is implemented by rebuilding a merged media source while
@@ -173,7 +175,7 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
                             it.type == C.TRACK_TYPE_TEXT && it.isSupported
                         }
                         val newSubtitleTrack = textTracks.firstOrNull { track ->
-                            buildTextTrackKey(track) !in pendingTextTrackSnapshot
+                            buildTrackKey(track) !in pendingTextTrackSnapshot
                         }
                         val targetSubtitleTrack = newSubtitleTrack ?: textTracks.lastOrNull()
                         if (targetSubtitleTrack != null) {
@@ -181,6 +183,20 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
                         }
                         pendingSelectSubtitle = false
                         pendingTextTrackSnapshot = emptySet()
+                    }
+                    if (pendingSelectAudio) {
+                        val audioTracks = tracks.groups.filter {
+                            it.type == C.TRACK_TYPE_AUDIO && it.isSupported
+                        }
+                        val newAudioTrack = audioTracks.firstOrNull { track ->
+                            buildTrackKey(track) !in pendingAudioTrackSnapshot
+                        }
+                        val targetAudioTrack = newAudioTrack ?: audioTracks.lastOrNull()
+                        if (targetAudioTrack != null) {
+                            changeTrack(targetAudioTrack)
+                        }
+                        pendingSelectAudio = false
+                        pendingAudioTrackSnapshot = emptySet()
                     }
                     mediaTracksChangedListener?.onMediaTracksChanged(getMediaTracks())
                 }
@@ -226,12 +242,16 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
         baseMediaSource = mMediaSource
         externalAudioSource = null
         externalSubtitleSource = null
+        pendingSelectAudio = false
+        pendingAudioTrackSnapshot = emptySet()
     }
 
     fun setDataSource(dataSource: MediaSource) {
         baseMediaSource = dataSource
         externalAudioSource = null
         externalSubtitleSource = null
+        pendingSelectAudio = false
+        pendingAudioTrackSnapshot = emptySet()
         mMediaSource = dataSource
     }
 
@@ -448,7 +468,7 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
         headers: Map<String, String>? = null
     ) {
         // 先记录挂载前的文本轨快照，onTracksChanged 时用来识别“新增的外挂轨道”。
-        pendingTextTrackSnapshot = captureCurrentTextTrackSnapshot()
+        pendingTextTrackSnapshot = captureCurrentTrackSnapshot(C.TRACK_TYPE_TEXT)
         attachExternalSubtitleByMediaSource(uri, mimeType, language, headers)
     }
 
@@ -490,19 +510,33 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
         }
     }
 
-    fun attachExternalAudio(uri: Uri) {
+    fun attachExternalAudio(
+        uri: Uri,
+        headers: Map<String, String>? = null,
+        selectAfterAdd: Boolean = true
+    ): Boolean {
+        if (baseMediaSource == null) {
+            Log.d(this, "attachExternalAudio failed", "baseMediaSource is null")
+            return false
+        }
         val mediaItem = MediaItem.Builder()
             .setUri(uri)
             .build()
+        val requestHeaders = headers?.toMap() ?: mCurrentRequestHeaders
         val dataSourceFactory = mMediaSourceHelper.getDataSourceFactory(
             uri.toString(),
-            mCurrentRequestHeaders,
+            requestHeaders,
             isCacheEnabled,
             mNetworkSpeedMeter
         )
         externalAudioSource = ProgressiveMediaSource.Factory(dataSourceFactory)
             .createMediaSource(mediaItem)
+        if (selectAfterAdd) {
+            pendingAudioTrackSnapshot = captureCurrentTrackSnapshot(C.TRACK_TYPE_AUDIO)
+            pendingSelectAudio = true
+        }
         rebuildAndPlayMergedSource()
+        return true
     }
 
     override fun addExternalTrack(request: ExternalTrackRequest): Boolean {
@@ -518,8 +552,11 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
                 true
             }
             MediaTrackType.AUDIO -> {
-                attachExternalAudio(request.uri)
-                true
+                attachExternalAudio(
+                    uri = request.uri,
+                    headers = request.headers.takeIf { it.isNotEmpty() },
+                    selectAfterAdd = request.selectAfterAdd,
+                )
             }
             else -> false
         }
@@ -527,12 +564,12 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
 
     private fun rebuildAndPlayMergedSource() {
         val currentPosition = mInternalPlayer.currentPosition
-        val isPlaying = mInternalPlayer.isPlaying
+        val playWhenReady = mInternalPlayer.playWhenReady
         rebuildMergedSource()?.let { mergedSource ->
             mMediaSource = mergedSource
             mInternalPlayer.setMediaSource(mergedSource, currentPosition)
             mInternalPlayer.prepare()
-            if (isPlaying) {
+            if (playWhenReady) {
                 mInternalPlayer.play()
             }
         }
@@ -730,6 +767,8 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
             baseMediaSource = hlsSource
             externalAudioSource = null
             externalSubtitleSource = null
+            pendingSelectAudio = false
+            pendingAudioTrackSnapshot = emptySet()
             mMediaSource = hlsSource
             player.setMediaSource(hlsSource)
             player.seekTo(position)
@@ -762,6 +801,8 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
         externalSubtitleSource = null
         pendingSelectSubtitle = false
         pendingTextTrackSnapshot = emptySet()
+        pendingSelectAudio = false
+        pendingAudioTrackSnapshot = emptySet()
         currentPath = null
         currentHeaders = null
         hlsFallbackTried = false
@@ -778,19 +819,21 @@ class CustomExoMediaPlayer(context: Context) : ExoMediaPlayer(context),
         externalSubtitleSource = null
         pendingSelectSubtitle = false
         pendingTextTrackSnapshot = emptySet()
+        pendingSelectAudio = false
+        pendingAudioTrackSnapshot = emptySet()
         super.release()
     }
 
-    private fun captureCurrentTextTrackSnapshot(): Set<String> {
+    private fun captureCurrentTrackSnapshot(trackType: Int): Set<String> {
         // 使用格式关键字段构造集合快照，降低仅靠 id 匹配导致的误判。
         return mInternalPlayer.currentTracks.groups
             .asSequence()
-            .filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
-            .map { buildTextTrackKey(it) }
+            .filter { it.type == trackType && it.isSupported }
+            .map { buildTrackKey(it) }
             .toSet()
     }
 
-    private fun buildTextTrackKey(trackGroup: Tracks.Group): String {
+    private fun buildTrackKey(trackGroup: Tracks.Group): String {
         val format = trackGroup.getTrackFormat(0)
         return listOf(
             format.id.orEmpty(),

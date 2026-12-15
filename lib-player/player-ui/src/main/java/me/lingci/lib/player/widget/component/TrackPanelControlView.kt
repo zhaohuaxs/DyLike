@@ -47,6 +47,11 @@ class TrackPanelControlView @JvmOverloads constructor(
         const val TAB_SUBTITLE = 1
         const val TAB_SETTINGS = 2
         val SUBTITLE_EXTENSIONS = arrayListOf(".srt", ".vtt", ".ass", ".ssa")
+        val AUDIO_EXTENSIONS = arrayListOf(
+            ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".mka",
+            ".ac3", ".eac3", ".dts", ".thd", ".amr", ".wma", ".ape", ".alac",
+            ".m4b", ".mp2", ".aiff", ".aif", ".caf", ".m4s"
+        )
 
         fun getSubtitleMimeType(path: String): String? {
             // Use the shared helper so player-ui does not depend on Media3 MimeTypes.
@@ -66,13 +71,17 @@ class TrackPanelControlView @JvmOverloads constructor(
 
     private var currentTab = TAB_AUDIO
     private var isFileBrowseMode = false
+    private var fileBrowseTab = TAB_SUBTITLE
     private var currentFolder: String? = null
     private var subtitleCustomFont = ""
+    private var canAddExternalAudio = false
+    private var canAddExternalSubtitle = false
 
     // name is a legacy UI id field; modularized callers currently pass MediaTrackKey.id through it.
     // position remains only the adapter position shown in the panel.
     private var onChangeTrack: ((tabType: Int, name: String, position: Int) -> Unit)? = null
     private var onSubtitleFileSelected: ((filePath: String) -> Unit)? = null
+    private var onAudioFileSelected: ((filePath: String) -> Unit)? = null
     private var onAudioLanguageChanged: ((language: String) -> Unit)? = null
     private var onSubtitleLanguageChanged: ((language: String) -> Unit)? = null
     private var onSubtitleFontChanged: ((fontPath: String) -> Unit)? = null
@@ -125,7 +134,11 @@ class TrackPanelControlView @JvmOverloads constructor(
                 if (item.returnParent) {
                     changeFileData(File(item.path))
                 } else {
-                    onSubtitleFileSelected?.invoke(item.path)
+                    if (fileBrowseTab == TAB_AUDIO) {
+                        onAudioFileSelected?.invoke(item.path)
+                    } else {
+                        onSubtitleFileSelected?.invoke(item.path)
+                    }
                     exitFileBrowseMode()
                 }
             } else {
@@ -289,27 +302,51 @@ class TrackPanelControlView @JvmOverloads constructor(
             enterFileBrowseMode()
         }
         binding.defaultFolder.setOnClickListener {
-            changeFileData(FileOperator.buildDownFile("字幕"))
+            changeFileData(browseDefaultFolder())
         }
         binding.lastFolder.setOnClickListener {
             val folder = getCurrentFolder()
             if (folder.isNotBlank()) {
                 changeFileData(File(folder))
             } else {
-                changeFileData(FileOperator.buildDownFile("字幕"))
+                changeFileData(browseDefaultFolder())
             }
+        }
+    }
+
+    private fun isAudioBrowse(): Boolean = fileBrowseTab == TAB_AUDIO
+
+    private fun browseDefaultFolder(): File {
+        return FileOperator.buildDownFile(if (isAudioBrowse()) "音频" else "字幕")
+    }
+
+    private fun browseExtensions(): ArrayList<String> {
+        return if (isAudioBrowse()) AUDIO_EXTENSIONS else SUBTITLE_EXTENSIONS
+    }
+
+    private fun getSavedFolder(): String? {
+        return if (isAudioBrowse()) spBase.lastAudioFolder else spBase.lastSubtitleFolder
+    }
+
+    private fun saveFolder(path: String) {
+        if (isAudioBrowse()) {
+            spBase.lastAudioFolder = path
+        } else {
+            spBase.lastSubtitleFolder = path
         }
     }
 
     private fun getCurrentFolder(): String {
         if (currentFolder == null) {
-            currentFolder = spBase.lastSubtitleFolder
+            currentFolder = getSavedFolder()
         }
         return currentFolder.toString()
     }
 
     private fun enterFileBrowseMode() {
         isFileBrowseMode = true
+        fileBrowseTab = if (currentTab == TAB_AUDIO) TAB_AUDIO else TAB_SUBTITLE
+        currentFolder = null
         binding.clTrackGroup.visibility = GONE
         binding.tabLayout.visibility = GONE
         binding.clFileGroup.visibility = VISIBLE
@@ -332,15 +369,16 @@ class TrackPanelControlView @JvmOverloads constructor(
             binding.tabLayout.selectTab(binding.tabLayout.getTabAt(0))
             binding.clSettingsGroup.visibility = GONE
         }
+        updateAddTrackVisibility()
     }
 
     private fun changeFileData(file: File) {
-        val defaultDir = FileOperator.buildDownFile("字幕")
+        val defaultDir = browseDefaultFolder()
         if (file.path != defaultDir.path && file.path != FileOperator.rootFolder.path) {
-            spBase.lastSubtitleFolder = file.path
+            saveFolder(file.path)
             currentFolder = file.path
         }
-        FileOperator.getSortedFiles(file, true, SUBTITLE_EXTENSIONS)
+        FileOperator.getSortedFiles(file, true, browseExtensions())
             .map { FileEntity(it) }
             .let { list ->
                 binding.fileRecyclerView.post { fileSelectAdapter.setData(file, list) }
@@ -354,12 +392,27 @@ class TrackPanelControlView @JvmOverloads constructor(
                 binding.clTrackGroup.visibility = VISIBLE
                 binding.clSettingsGroup.visibility = GONE
                 binding.recyclerView.adapter = currentAdapter()
-                binding.tvAddTrack.visibility = if (position == TAB_SUBTITLE) VISIBLE else GONE
+                updateAddTrackVisibility()
             }
             TAB_SETTINGS -> {
                 binding.clTrackGroup.visibility = GONE
                 binding.clSettingsGroup.visibility = VISIBLE
             }
+        }
+    }
+
+    private fun updateAddTrackVisibility() {
+        val canAdd = when (currentTab) {
+            TAB_AUDIO -> canAddExternalAudio
+            TAB_SUBTITLE -> canAddExternalSubtitle
+            else -> false
+        }
+        binding.tvAddTrack.visibility = if (canAdd) VISIBLE else GONE
+        if (canAdd) {
+            binding.tvAddTrack.setText(
+                if (currentTab == TAB_AUDIO) R.string.action_add_audio_track
+                else R.string.action_add_subtitle_track
+            )
         }
     }
 
@@ -378,6 +431,12 @@ class TrackPanelControlView @JvmOverloads constructor(
         subtitleAdapter.setData(tracks)
     }
 
+    fun setExternalTrackCapabilities(canAddAudio: Boolean, canAddSubtitle: Boolean) {
+        canAddExternalAudio = canAddAudio
+        canAddExternalSubtitle = canAddSubtitle
+        updateAddTrackVisibility()
+    }
+
     fun selectTrack(tabType: Int, position: Int) {
         (if (tabType == TAB_AUDIO) audioAdapter else subtitleAdapter).selected(position)
     }
@@ -388,6 +447,10 @@ class TrackPanelControlView @JvmOverloads constructor(
 
     fun setOnSubtitleFileSelectedListener(callback: (filePath: String) -> Unit) {
         this.onSubtitleFileSelected = callback
+    }
+
+    fun setOnAudioFileSelectedListener(callback: (filePath: String) -> Unit) {
+        this.onAudioFileSelected = callback
     }
 
     fun setOnAudioLanguageChangedListener(callback: (language: String) -> Unit) {
@@ -412,14 +475,7 @@ class TrackPanelControlView @JvmOverloads constructor(
             visibility = GONE
         } else {
             visibility = VISIBLE
-            when (currentTab) {
-                TAB_AUDIO, TAB_SUBTITLE -> {
-                    binding.tvAddTrack.visibility = if (currentTab == TAB_SUBTITLE) VISIBLE else GONE
-                }
-                TAB_SETTINGS -> {
-                    // 设置Tab不需要额外处理
-                }
-            }
+            updateAddTrackVisibility()
         }
     }
 

@@ -236,6 +236,7 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
             getCapabilities = ::getPlayerCapabilities,
             getMediaTrackController = ::getMediaTrackController,
             hasSubtitleCueProvider = { getSubtitleCueProvider() != null },
+            addExternalAudio = ::addExternalAudio,
             addExternalSubtitle = ::addExternalSubtitle,
             attachSubtitleCueListener = ::attachSubtitleCueListener,
             clearSubtitleCueListener = ::clearSubtitleCueListener
@@ -1356,6 +1357,15 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
             return
         }
         longTrackPanelController.applyPreferredLanguages()
+    }
+
+    private fun addExternalAudio(uri: Uri, mimeType: String?, title: String?): Boolean {
+        return ExternalSubtitleLoader.addAudio(
+            externalTrackController = getExternalTrackController(),
+            uri = uri,
+            mimeType = mimeType,
+            title = title,
+        )
     }
 
     private fun addExternalSubtitle(uri: Uri, mimeType: String?, title: String?): Boolean {
