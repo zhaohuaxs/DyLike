@@ -13,9 +13,11 @@ object DanmakuLayout {
         textLength: Int,
         resolutionX: Int,
         rollTime: Int,
-        array: DanmakuArray
+        array: DanmakuArray,
+        marginH: Int = 0,
+        rowSpacing: Int = 0
     ): Int? {
-        val velocity = (textLength + resolutionX) / rollTime.toFloat()
+        val velocity = (textLength + resolutionX + 2 * marginH) / rollTime.toFloat()
         // 使用 -1 表示未找到可用行，避免 bestRow==0 时被误判为未初始化
         var bestRow = -1
         var bestBias = Float.NEGATIVE_INFINITY
@@ -24,11 +26,11 @@ object DanmakuLayout {
             val previousAppearTime = array.getTime(i)
             if (previousAppearTime < 0) {
                 array.setTimeLength(i, appearTime, textLength)
-                return 1 + i * fontSize
+                return 1 + i * (fontSize + rowSpacing)
             }
 
             val previousLength = array.getLength(i)
-            val previousVelocity = (previousLength + resolutionX) / rollTime.toFloat()
+            val previousVelocity = (previousLength + resolutionX + 2 * marginH) / rollTime.toFloat()
             val deltaVelocity = velocity - previousVelocity
 
             val deltaX = (appearTime - previousAppearTime) * previousVelocity -
@@ -38,7 +40,7 @@ object DanmakuLayout {
 
             if (deltaVelocity <= 0) {
                 array.setTimeLength(i, appearTime, textLength)
-                return 1 + i * fontSize
+                return 1 + i * (fontSize + rowSpacing)
             }
 
             val deltaTime = deltaX / deltaVelocity
@@ -48,12 +50,12 @@ object DanmakuLayout {
 
             if (distancePrev > resolutionX) {
                 array.setTimeLength(i, appearTime, textLength)
-                return 1 + i * fontSize
+                return 1 + i * (fontSize + rowSpacing)
             }
 
             if (bias > 0) {
                 array.setTimeLength(i, appearTime, textLength)
-                return 1 + i * fontSize
+                return 1 + i * (fontSize + rowSpacing)
             } else if (bestRow < 0 || bias > bestBias) {
                 bestBias = bias
                 bestRow = i
@@ -62,7 +64,7 @@ object DanmakuLayout {
 
         if (bestRow >= 0) {
             array.setTimeLength(bestRow, appearTime, textLength)
-            return 1 + bestRow * fontSize
+            return 1 + bestRow * (fontSize + rowSpacing)
         }
 
         return null
@@ -75,7 +77,8 @@ object DanmakuLayout {
         resolutionY: Int,
         fixTime: Int,
         array: DanmakuArray,
-        fromTop: Boolean = true
+        fromTop: Boolean = true,
+        rowSpacing: Int = 0
     ): Int? {
         var bestRow = 0
         var bestBias = -1f
@@ -94,9 +97,9 @@ object DanmakuLayout {
             if (previousAppearTime < 0 || deltaTime > fixTime) {
                 array.setTimeLength(rowIndex, appearTime, 0)
                 return if (fromTop) {
-                    rowIndex * fontSize + 1
+                    rowIndex * (fontSize + rowSpacing) + 1
                 } else {
-                    resolutionY - fontSize * (array.getRows() - rowIndex) + 1
+                    resolutionY - (array.getRows() - 1 - rowIndex) * (fontSize + rowSpacing)
                 }
             } else if (deltaTime > bestBias) {
                 bestBias = deltaTime

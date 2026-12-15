@@ -5,5 +5,8 @@
     <string name="hint_font_size">字体大小</string>
     <string name="hint_show_area">显示区域</string>
     <string name="hint_opacity">不透明度</string>
+    <string name="hint_ass_outline">描边粗细</string>
+    <string name="hint_ass_row_spacing">行间距</string>
+    <string name="hint_ass_margin_h">左右边距</string>
 
 </resources>

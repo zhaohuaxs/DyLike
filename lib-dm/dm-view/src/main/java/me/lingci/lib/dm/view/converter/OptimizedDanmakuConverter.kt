@@ -8,6 +8,12 @@ import java.io.FileWriter
 
 class OptimizedDanmakuConverter(private val config: AssConfig) {
 
+    private val topAreaLimit: Float
+        get() = config.resolutionY * config.displayArea
+
+    private val bottomAreaLimit: Float
+        get() = config.resolutionY * (1 - config.displayArea)
+
     @Suppress("SpellCheckingInspection")
     suspend fun convertXmlToAss(xmlFile: String, assFile: String) = coroutineScope {
         val start = System.currentTimeMillis()
@@ -20,8 +26,8 @@ class OptimizedDanmakuConverter(private val config: AssConfig) {
         val parser = StreamXmlParser(xmlFileObj)
 
         // 初始化布局数组
-        val rollArray = DanmakuArray(config.resolutionX, config.resolutionY, config.fontSize)
-        val topArray = DanmakuArray(config.resolutionX, config.resolutionY, config.fontSize)
+        val rollArray = DanmakuArray(config.resolutionX, config.resolutionY, config.fontSize, config.rowSpacing)
+        val topArray = DanmakuArray(config.resolutionX, config.resolutionY, config.fontSize, config.rowSpacing)
 
         // 创建ASS文件，复用 AssGenerator 实例
         val assGenerator = AssGenerator(config)
@@ -119,15 +125,17 @@ class OptimizedDanmakuConverter(private val config: AssConfig) {
             1 -> { // 滚动弹幕
                 val endTime = DanmakuUtils.formatTime(item.appearTime + config.rollTime)
                 val textLength = DanmakuUtils.getStringLength(text, config.fontSize)
-                val x1 = config.resolutionX + textLength / 2
-                val x2 = -textLength / 2
+                // 对齐点为左上角：进入时左缘贴右边距，结束时右缘越过左边距
+                val x1 = config.resolutionX + config.marginH
+                val x2 = -textLength - config.marginH
 
                 val y = DanmakuLayout.getPositionYForR2L(
                     config.fontSize, item.appearTime, textLength,
-                    config.resolutionX, config.rollTime, rollArray
+                    config.resolutionX, config.rollTime, rollArray,
+                    config.marginH, config.rowSpacing
                 )
 
-                if (y != null && y <= config.resolutionY * config.displayArea) {
+                if (y != null && y <= topAreaLimit) {
                     val effect = "\\move($x1,$y,$x2,$y)"
                     assGenerator.generateDanmakuLine(
                         0, startTime, endTime, "R2L", effect, colorText, text
@@ -143,10 +151,10 @@ class OptimizedDanmakuConverter(private val config: AssConfig) {
 
                 val y = DanmakuLayout.getFixedY(
                     config.fontSize, item.appearTime, config.resolutionY,
-                    config.fixTime, topArray, true
+                    config.fixTime, topArray, true, config.rowSpacing
                 )
 
-                if (y != null && y <= config.resolutionY * config.displayArea) {
+                if (y != null && y <= topAreaLimit) {
                     val effect = "\\pos($x,$y)"
                     assGenerator.generateDanmakuLine(
                         1, startTime, endTime, "TOP", effect, colorText, text
@@ -162,10 +170,10 @@ class OptimizedDanmakuConverter(private val config: AssConfig) {
 
                 val y = DanmakuLayout.getFixedY(
                     config.fontSize, item.appearTime, config.resolutionY,
-                    config.fixTime, topArray, false
+                    config.fixTime, topArray, false, config.rowSpacing
                 )
 
-                if (y != null && y <= config.resolutionY * config.displayArea) {
+                if (y != null && y >= bottomAreaLimit) {
                     val effect = "\\pos($x,$y)"
                     assGenerator.generateDanmakuLine(
                         1, startTime, endTime, "BTM", effect, colorText, text

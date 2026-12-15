@@ -7,9 +7,10 @@ package me.lingci.lib.dm.view.converter
 class DanmakuArray(
     private var resolutionX: Int = 1920,
     private var resolutionY: Int = 1080,
-    private var fontSize: Int = 38
+    private var fontSize: Int = 38,
+    rowSpacing: Int = 0
 ) {
-    private val rows: Int = resolutionY / fontSize
+    private val rows: Int = (resolutionY / (fontSize + rowSpacing)).coerceAtLeast(1)
     private val timeLengthArray: Array<Pair<Float, Int>> = Array(rows) { -1f to 0 }
     
     fun setTimeLength(row: Int, time: Float, length: Int) {

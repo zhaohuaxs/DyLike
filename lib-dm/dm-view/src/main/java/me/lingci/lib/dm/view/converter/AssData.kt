@@ -24,7 +24,9 @@ data class AssConfig(
     var opacity: Float = 0.8f,
     var bold: Boolean = false,
     var outline: Float = 1.0f,
-    var shadow: Float = 0.0f
+    var shadow: Float = 0.0f,
+    var marginH: Int = 0,
+    var rowSpacing: Int = 0
 ): Parcelable
 
 data class DanmakuItem(
