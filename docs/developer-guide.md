@@ -84,7 +84,8 @@ BaseVideoController → GestureVideoController
 | `lib-player/player-ui/.../widget/videoview/CustomVideoView.kt` | 播放器视图实现 |
 | `lib-player/player-exo/.../exo/CustomExoMediaPlayer.kt` | Exo / Media3 实现 |
 | `lib-player/player-mpv/.../mpv/MpvMediaPlayer.kt` | MPV 实现 |
-| `lib-player/player-mpv/.../mpv/render/MpvSurfaceRenderView.kt` | MPV 渲染视图 |
+| `lib-player/player-mpv/.../mpv/render/MpvSurfaceRenderView.kt` | MPV 专用 SurfaceView 渲染视图（无闪屏） |
+| `lib-player/player-mpv/.../mpv/render/MpvTextureRenderView.kt` | MPV 专用 TextureView 渲染视图（支持 View 变换） |
 | `dy-player/.../ui/long_video/LongVideoActivity.kt` | 长视频播放页 |
 | `dy-player/.../ui/short_video/ShortVideoActivity.kt` | 短视频播放页 |
 | `dy-player/.../view/LongVideoControlView.java` | 长视频控制条 |
@@ -93,6 +94,8 @@ BaseVideoController → GestureVideoController
 | `dy-player/.../ui/long_video/PiPActionReceiver.kt` | 画中画动作 |
 
 长视频与短视频可以分别选择内核（Exo / MPV）。SMB 在 MPV 内核下通过 `MpvMediaPlayer` 的本地 HTTP 桥接读取；选择 Exo 或桥接不可用时会回退到 Exo 的 SMB 数据源。
+
+MPV 的渲染视图在设置里可选 Surface / Texture，两者都由 player-mpv 自有实现且保持容器尺寸，画面比例与旋转统一交给 MPV；Texture 模式在 Surface 尺寸变化时会把 `android-surface-size` 同步给 MPV 并重绑 Surface。
 
 ## 弹幕与字幕
 

@@ -641,10 +641,10 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
                 true
             }
         }
-        // Apply the generic render preference first. MPV is allowed to override it below because
-        // MPV playback requires its own Surface-backed render view.
+        // Apply the generic render preference first. MPV overrides it below with its own
+        // dedicated Surface/Texture render view (both keep container size and let MPV own aspect).
         applyConfiguredRenderFactory()
-        DyPlayerCoreRegistry.applyCore(videoView, spUtil.dyPlayerCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution)
+        DyPlayerCoreRegistry.applyCore(videoView, spUtil.dyPlayerCore, spUtil.mpvRenderMode, spUtil.labMpvSuperResolution)
         videoView.setOnPlayerInitializedListener { player ->
             // BaseVideoView may recreate the backend; reattach both Exo-only settings and common
             // capability listeners for every new concrete player instance.
@@ -745,7 +745,7 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
     private fun applyPlaybackCoreFor(videoBean: VideoData, playUrl: String, core: DyPlayerCore) {
         applyConfiguredRenderFactory()
         longVideoControlView.setNetworkPlayback(videoBean.isNetworkPlayback(playUrl))
-        DyPlayerCoreRegistry.applyCore(videoView, core, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution)
+        DyPlayerCoreRegistry.applyCore(videoView, core, spUtil.mpvRenderMode, spUtil.labMpvSuperResolution)
     }
 
     private fun activateBridgeStream(source: ResolvedPlaybackSource) {
@@ -1039,7 +1039,7 @@ class LongVideoActivity : BaseActivity(), OnLongVideoListener, OnPlayNextListene
         return listOf(
             source.core.name,
             spUtil.surfaceRender,
-            spUtil.labMpvSpecialRender,
+            spUtil.mpvRenderMode.value,
             spUtil.labMpvSuperResolution
         ).joinToString("|")
     }

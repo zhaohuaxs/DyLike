@@ -200,8 +200,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (updated.mpvSequentialRead != current.mpvSequentialRead) {
             sp.labMpvSequentialRead = updated.mpvSequentialRead
         }
-        if (updated.mpvSpecialRender != current.mpvSpecialRender) {
-            sp.labMpvSpecialRender = updated.mpvSpecialRender
+        if (updated.mpvRenderMode != current.mpvRenderMode) {
+            sp.mpvRenderMode = updated.mpvRenderMode
         }
         if (updated.skipTlsVerify != current.skipTlsVerify) {
             // key 名沿用 labMpvSkipTlsVerify：MpvMediaPlayer / ExoMediaSourceHelper 都按这个字符串读，
@@ -357,7 +357,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         mpvOutput = MpvVideoOutput.fromValue(sp.mpvVideoOutput),
         mpvHwdec = MpvHwdec.fromValue(sp.mpvHwdec),
         mpvSequentialRead = sp.labMpvSequentialRead,
-        mpvSpecialRender = sp.labMpvSpecialRender,
+        mpvRenderMode = sp.mpvRenderMode,
         skipTlsVerify = sp.labMpvSkipTlsVerify
     )
 

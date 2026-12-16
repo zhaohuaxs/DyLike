@@ -2,6 +2,7 @@ package me.lingci.dy.player.ui.compose.settings
 
 import androidx.compose.runtime.Immutable
 import me.lingci.dy.player.core.DyPlayerCore
+import me.lingci.dy.player.core.MpvRenderMode
 
 /**
  * 播放偏好（不含媒体库与显示，后者见 [LibrarySettingsState]）。
@@ -98,7 +99,7 @@ data class KernelSettingsState(
     val mpvOutput: MpvVideoOutput = MpvVideoOutput.Gpu,
     val mpvHwdec: MpvHwdec = MpvHwdec.Auto,
     val mpvSequentialRead: Boolean = true,
-    val mpvSpecialRender: Boolean = true,
+    val mpvRenderMode: MpvRenderMode = MpvRenderMode.SURFACE,
     /**
      * 短视频画面尺寸（旧 sortRender）：开启后竖屏视频居中裁切填满屏幕，
      * 关闭则保持默认自适应显示；仅 Exo 生效。

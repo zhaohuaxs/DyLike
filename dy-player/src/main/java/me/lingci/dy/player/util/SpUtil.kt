@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.preference.PreferenceManager
 import me.lingci.dy.player.core.DyPlayerCore
+import me.lingci.dy.player.core.MpvRenderMode
 import me.lingci.dy.player.core.ShortTitleStrategy
 import me.lingci.lib.base.util.SpBase
 
@@ -246,7 +247,33 @@ open class SpUtil(context: Context) : SpBase(context) {
 
     var labSurfaceZOrder by SPManager.boolean(false)
 
-    var labMpvSpecialRender by SPManager.boolean(true)
+    /**
+     * MPV 渲染视图类型：Surface（无闪屏专用 SurfaceView）或 Texture（支持 View 变换的专用 TextureView）。
+     * 两种视图都由 player-mpv 提供、都保持容器尺寸并把画面比例交给 MPV。
+     *
+     * 旧键 [KEY_LAB_MPV_SPECIAL_RENDER] 是布尔语义：true = 专用 Surface Render，false = 回退 dkplayer Texture。
+     * 首次读取且新键不存在时按旧值一次性迁移（true→SURFACE，false→TEXTURE），老用户升级后的
+     * 实际渲染视图保持不变；旧键保留给旧备份与回滚读取。
+     */
+    var mpvRenderMode: MpvRenderMode
+        get() {
+            if (!preferences.contains(KEY_MPV_RENDER_MODE)) {
+                val legacySpecialRender = preferences.getBoolean(KEY_LAB_MPV_SPECIAL_RENDER, true)
+                val migrated = if (legacySpecialRender) {
+                    MpvRenderMode.SURFACE
+                } else {
+                    MpvRenderMode.TEXTURE
+                }
+                preferences.edit().putString(KEY_MPV_RENDER_MODE, migrated.value).apply()
+                return migrated
+            }
+            return MpvRenderMode.fromValue(
+                preferences.getString(KEY_MPV_RENDER_MODE, MpvRenderMode.SURFACE.value)
+            )
+        }
+        set(value) {
+            preferences.edit().putString(KEY_MPV_RENDER_MODE, value.value).apply()
+        }
 
     /**
      * MPV 顺序读优化（禁用 ffmpeg mov demuxer 的 interleaved_read，避免 badly-interleaved
@@ -370,6 +397,9 @@ open class SpUtil(context: Context) : SpBase(context) {
 
     private companion object {
         private const val KEY_VIDEO_PLAYER_CORE = "videoPlayerCore"
+        private const val KEY_MPV_RENDER_MODE = "mpvRenderMode"
+        // 旧 MPV 专用 Render 开关，仅用于一次性迁移与旧备份还原。
+        private const val KEY_LAB_MPV_SPECIAL_RENDER = "labMpvSpecialRender"
         // Kept only for migration and old backup restore. New runtime reads videoPlayerCore.
         private const val KEY_VIDEO_PLAYER_EXO = "videoPlayerExo"
         // 已移除的 NCNN 神经超分开关，仅用于一次性迁移。

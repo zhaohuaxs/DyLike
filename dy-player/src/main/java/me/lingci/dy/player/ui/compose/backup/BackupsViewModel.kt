@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.lingci.dy.player.core.DyPlayerCore
+import me.lingci.dy.player.core.MpvRenderMode
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.SourceData
 import me.lingci.dy.player.entity.VideoData
@@ -234,7 +235,14 @@ class BackupsViewModel(app: Application) : AndroidViewModel(app) {
         if (data.hasKey("iconDefault")) sp.iconDefault = data.getBoolean("iconDefault")
         if (data.hasKey("labSurfaceRgba")) sp.labSurfaceRgba = data.getBoolean("labSurfaceRgba")
         if (data.hasKey("labSurfaceZOrder")) sp.labSurfaceZOrder = data.getBoolean("labSurfaceZOrder")
-        if (data.hasKey("labMpvSpecialRender")) sp.labMpvSpecialRender = data.getBoolean("labMpvSpecialRender")
+        if (data.hasKey("labMpvSpecialRender")) {
+            // 旧备份只有布尔开关：true=专用 Surface Render，false=旧 dkplayer Texture 回退。
+            sp.mpvRenderMode = if (data.getBoolean("labMpvSpecialRender")) {
+                MpvRenderMode.SURFACE
+            } else {
+                MpvRenderMode.TEXTURE
+            }
+        }
         if (data.hasKey("labMpvSuperResolution")) sp.labMpvSuperResolution = data.getBoolean("labMpvSuperResolution")
         // app
         if (data.hasKey("isFirst")) sp.isFirst = data.getBoolean("isFirst")

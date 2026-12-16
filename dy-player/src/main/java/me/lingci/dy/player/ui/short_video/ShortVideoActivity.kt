@@ -93,6 +93,7 @@ import me.lingci.lib.player.mpv.smb.SmbHttpBridge
 import me.lingci.lib.player.subtitle.SubtitleCueProvider
 import me.lingci.lib.player.track.ExternalTrackController
 import me.lingci.lib.player.widget.component.SubtitleControlView
+import me.lingci.lib.player.mpv.render.MpvTextureRenderView
 import me.lingci.lib.player.widget.render.ShortVideoRenderViewFactory
 import me.lingci.lib.player.widget.videoview.CustomVideoView
 import xyz.doikki.videoplayer.player.BaseVideoView.OnStateChangeListener
@@ -1180,17 +1181,14 @@ class ShortVideoActivity : BaseActivity() {
         applyBlurBackgroundModeTo(videoView)
         val currentCore = DyPlayerCoreRegistry.resolveCore(core)
         if (currentCore == DyPlayerCore.MPV) {
-            if (!spUtil.labMpvSpecialRender) {
-                videoView.setRenderViewFactory(TextureRenderViewFactory.create())
-            }
-            DyPlayerCoreRegistry.applyCore(videoView, currentCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution)
+            DyPlayerCoreRegistry.applyCore(videoView, currentCore, spUtil.mpvRenderMode, spUtil.labMpvSuperResolution)
             videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
             return
         }
         if (spUtil.sortRender) {
             applyShortVideoRenderFactoryTo(videoView)
         }
-        DyPlayerCoreRegistry.applyCore(videoView, currentCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution)
+        DyPlayerCoreRegistry.applyCore(videoView, currentCore, spUtil.mpvRenderMode, spUtil.labMpvSuperResolution)
         if (!spUtil.sortRender && !spUtil.labMpvSuperResolution) {
             videoView.setRenderViewFactory(TextureRenderViewFactory.create())
             videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
@@ -1205,17 +1203,14 @@ class ShortVideoActivity : BaseActivity() {
         applyBlurBackgroundModeTo(videoView)
         val currentCore = DyPlayerCoreRegistry.resolveCore(spUtil.shortDyPlayerCore)
         if (currentCore == DyPlayerCore.MPV) {
-            if (!spUtil.labMpvSpecialRender) {
-                videoView.setRenderViewFactory(TextureRenderViewFactory.create())
-            }
-            DyPlayerCoreRegistry.applyCore(videoView, spUtil.shortDyPlayerCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution)
+            DyPlayerCoreRegistry.applyCore(videoView, spUtil.shortDyPlayerCore, spUtil.mpvRenderMode, spUtil.labMpvSuperResolution)
             videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
             return
         }
         if (spUtil.sortRender) {
             applyShortVideoRenderFactoryTo(videoView)
         }
-        DyPlayerCoreRegistry.applyCore(videoView, spUtil.shortDyPlayerCore, spUtil.labMpvSpecialRender, spUtil.labMpvSuperResolution)
+        DyPlayerCoreRegistry.applyCore(videoView, spUtil.shortDyPlayerCore, spUtil.mpvRenderMode, spUtil.labMpvSuperResolution)
         if (!spUtil.sortRender && !spUtil.labMpvSuperResolution) {
             videoView.setRenderViewFactory(TextureRenderViewFactory.create())
             videoView.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
@@ -1262,8 +1257,10 @@ class ShortVideoActivity : BaseActivity() {
     ) {
         if (!spUtil.labShortVideoBlurBackground) return
         if (position !in mVideoList.indices) return
-        // MPV 专用 Render（SurfaceView）与 GL 超分视图无法直接读帧，首版只支持 TextureView
-        if (targetView.getRenderTransformView() !is TextureView) return
+        // MPV SurfaceView 与 GL 超分视图无法直接读帧；MPV Texture 虽可读帧但黑边画在 MPV buffer 内，
+        // 透明背景透不出来，因此模糊背景只在 dkplayer TextureView 链路生效。
+        val renderView = targetView.getRenderTransformView()
+        if (renderView !is TextureView || renderView is MpvTextureRenderView) return
         val mediaId = stableMediaId(mVideoList[position])
         if (findViewHolderByPosition(position)?.hasBlurBackgroundFor(mediaId) == true) return
 
@@ -1362,7 +1359,7 @@ class ShortVideoActivity : BaseActivity() {
     private fun backendKey(source: ResolvedPlaybackSource): String {
         return listOf(
             source.core.name,
-            spUtil.labMpvSpecialRender,
+            spUtil.mpvRenderMode.value,
             spUtil.labMpvSuperResolution,
             spUtil.sortRender
         ).joinToString("|")

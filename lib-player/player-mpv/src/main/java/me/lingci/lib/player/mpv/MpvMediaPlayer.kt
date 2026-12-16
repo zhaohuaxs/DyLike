@@ -1242,29 +1242,64 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
             setDisplay(null)
             return
         }
+        attachSurfaceInternal(surface, surfaceWidth = 0, surfaceHeight = 0)
+    }
+
+    /**
+     * MPV 专用 TextureView 路径：带上 Surface 实际几何重新绑定。
+     *
+     * TextureView 的 SurfaceTexture 缓冲区尺寸跟随 View，而 mpv 的 Android gpu 上下文只在
+     * VO/context reconfig 时读取 `android-surface-size`（缺省回退 ANativeWindow 尺寸）。
+     * 与 SurfaceView.surfaceChanged 的处理一致：先把新尺寸写给 mpv，再走一次 setSurface
+     * （attachSurface + vo + force-window），让 mpv 的 VO 按新几何重建 EGL window surface /
+     * swapchain；否则 mpv 继续按旧 surface 尺寸排画面，TextureView 又把 buffer 拉伸到新 View
+     * 边界，比例就会错乱。
+     *
+     * 这是同一播放会话内的尺寸重配，不走 setDisplay(null)（那会把 audioOnlyMode 置 true、
+     * 清 vo 并允许无 Surface loadfile），避免瞬间进入后台音频态。
+     */
+    fun setSurfaceSized(surface: Surface, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) {
+            attachSurfaceInternal(surface, surfaceWidth = 0, surfaceHeight = 0)
+            return
+        }
+        attachSurfaceInternal(surface, surfaceWidth = width, surfaceHeight = height)
+    }
+
+    private fun attachSurfaceInternal(
+        surface: Surface,
+        surfaceWidth: Int,
+        surfaceHeight: Int
+    ) {
         if (isReleasing || isReleased || isNativeDestroyed) return
         Log.d(this, "setSurface", isMpvInitialized)
-        SurfaceRenderTrace.d("MpvMediaPlayer", "setSurface initialized=$isMpvInitialized released=$isReleased nativeDestroyed=$isNativeDestroyed surface=$surface valid=${surface.isValid}")
+        SurfaceRenderTrace.d(
+            "MpvMediaPlayer",
+            "setSurface initialized=$isMpvInitialized released=$isReleased nativeDestroyed=$isNativeDestroyed " +
+                "surface=$surface valid=${surface.isValid} size=${surfaceWidth}x$surfaceHeight attached=$hasAttachedSurface"
+        )
         ensureInitializedForPlayback()
-        if (isMpvInitialized && !isNativeDestroyed) {
-            var attached = false
-            try {
-                // Surface attachment is the last prerequisite for deferred loadfile requests.
-                audioOnlyMode = false
-                mpv.attachSurface(surface)
-                attached = true
-                hasAttachedSurface = true
-                SurfaceRenderTrace.d("MpvMediaPlayer", "attachSurface success")
-                mpv.setPropertyString("vo", voInUse)
-                mpv.setOptionString("force-window", "yes")
-                flushPendingLoadIfReady()
-            } catch (e: Exception) {
-                if (!attached) {
-                    hasAttachedSurface = false
-                }
-                L.e("MPV attachSurface failed: ${e.message}")
-                SurfaceRenderTrace.e("MpvMediaPlayer", "attachSurface failed: ${e.message}")
+        if (!isMpvInitialized || isNativeDestroyed) return
+        var attached = false
+        try {
+            // Surface attachment is the last prerequisite for deferred loadfile requests.
+            audioOnlyMode = false
+            if (surfaceWidth > 0 && surfaceHeight > 0) {
+                mpv.setPropertyString("android-surface-size", "${surfaceWidth}x$surfaceHeight")
             }
+            mpv.attachSurface(surface)
+            attached = true
+            hasAttachedSurface = true
+            SurfaceRenderTrace.d("MpvMediaPlayer", "attachSurface success size=${surfaceWidth}x$surfaceHeight")
+            mpv.setPropertyString("vo", voInUse)
+            mpv.setOptionString("force-window", "yes")
+            flushPendingLoadIfReady()
+        } catch (e: Exception) {
+            if (!attached) {
+                hasAttachedSurface = false
+            }
+            L.e("MPV attachSurface failed: ${e.message}")
+            SurfaceRenderTrace.e("MpvMediaPlayer", "attachSurface failed: ${e.message}")
         }
     }
 

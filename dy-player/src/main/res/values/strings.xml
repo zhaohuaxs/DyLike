@@ -132,8 +132,6 @@
     <string name="hint_dm_merge_top">xN转顶部最小条数: %s</string>
     <string name="hint_data_backup">备份还原</string>
     <string name="hint_lab_desc">开发实验功能，可能影响兼容性</string>
-    <string name="hint_lab_mpv_special_render">MPV 专用 Render</string>
-    <string name="hint_lab_mpv_special_render_desc">专用Render无闪屏，关闭后同步支持Texture</string>
     <string name="hint_lab_mpv_sequential_read">MPV 顺序读优化</string>
     <string name="hint_lab_mpv_sequential_read_desc">缓解 MPV 拖动视频卡顿</string>
     <string name="hint_lab_mpv_smb_playback">SMB + MPV 桥接</string>
@@ -372,6 +370,8 @@
     <string name="settings_kernel_mpv_hwdec_desc">自动会先尝试硬解，失败回退软解</string>
     <string name="settings_kernel_mpv_hwdec_auto">自动</string>
     <string name="settings_kernel_mpv_hwdec_off">软解</string>
+    <string name="settings_kernel_mpv_render">渲染视图</string>
+    <string name="settings_kernel_mpv_render_desc">Surface 无闪屏；Texture 支持缩放/圆角等 View 变换，均由 MPV 自适应画面比例</string>
     <string name="settings_kernel_skip_tls_verify">跳过 TLS 证书校验</string>
     <string name="settings_kernel_skip_tls_verify_desc">自签证书、证书链不全的站点可开启；Exo 内核会自动改用 OkHttp 数据源。会失去中间人防护，仅建议在可信网络下临时使用</string>
     <string name="settings_kernel_note">内核与内核选项在下一次开始播放时生效，播放中修改不会热切换。</string>
@@ -383,7 +383,7 @@
     <string name="settings_kernel_short_render_desc">默认自适应显示；开启后竖屏视频居中裁切填满屏幕，仅 Exo 生效</string>
     <string name="settings_kernel_short_render_default">自适应</string>
     <string name="settings_kernel_short_render_crop">居中裁切</string>
-    <string name="settings_kernel_short_mpv_note">短视频使用 MPV 时固定走 Surface 渲染，画面裁切选项不参与。</string>
+    <string name="settings_kernel_short_mpv_note">短视频使用 MPV 时沿用上方选择的 MPV 渲染视图，画面裁切选项不参与。</string>
 
     <!-- 设置：资源库与显示 -->
     <string name="settings_library_cover_ratio">媒体库封面比例</string>

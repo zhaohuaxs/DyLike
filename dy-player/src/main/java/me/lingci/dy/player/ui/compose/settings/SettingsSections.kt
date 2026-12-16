@@ -37,6 +37,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.lingci.dy.player.R
 import me.lingci.dy.player.core.DyPlayerCore
+import me.lingci.dy.player.core.MpvRenderMode
 import me.lingci.dy.player.core.ShortTitleStrategy
 import me.lingci.dy.player.ui.compose.components.GroupLabel
 import me.lingci.dy.player.ui.compose.components.Segment
@@ -335,7 +336,8 @@ fun LazyListScope.kernelSettings(
                 selected = state.mpvHwdec
             ) { onChange(state.copy(mpvHwdec = it)) }
         }
-        // 短视频走 MPV 时 registry 会强制用 MPV 的 Surface 渲染器，顺序读只影响长视频
+        // MPV 的渲染视图由 player-mpv 提供，Surface / Texture 都保持容器尺寸、比例交给 MPV；
+        // 顺序读只影响长视频
         if (!shortTarget) {
             item {
                 ToggleRow(
@@ -346,11 +348,15 @@ fun LazyListScope.kernelSettings(
             }
         }
         item {
-            ToggleRow(
-                stringResource(R.string.hint_lab_mpv_special_render),
-                stringResource(R.string.hint_lab_mpv_special_render_desc),
-                state.mpvSpecialRender
-            ) { onChange(state.copy(mpvSpecialRender = it)) }
+            SegmentedRow(
+                title = stringResource(R.string.settings_kernel_mpv_render),
+                desc = stringResource(R.string.settings_kernel_mpv_render_desc),
+                options = listOf(
+                    Segment(MpvRenderMode.SURFACE, "Surface"),
+                    Segment(MpvRenderMode.TEXTURE, "Texture")
+                ),
+                selected = state.mpvRenderMode
+            ) { onChange(state.copy(mpvRenderMode = it)) }
         }
         if (shortTarget) {
             item { SettingsNoteLine(stringResource(R.string.settings_kernel_short_mpv_note)) }
