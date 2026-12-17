@@ -45,4 +45,8 @@ interface MediaShuffleStateDao {
 
     @Query("DELETE FROM media_shuffle_state WHERE media_id = :mediaId")
     suspend fun deleteByMediaId(mediaId: String)
+
+    /** 备份恢复用：清空整表（需在调用方事务内执行） */
+    @Query("DELETE FROM media_shuffle_state")
+    suspend fun deleteAll()
 }

@@ -33,12 +33,16 @@ import me.lingci.dy.player.room.DatabaseManager
 import me.lingci.dy.player.ui.compose.components.ThumbCache
 import me.lingci.dy.player.ui.compose.model.MediaUiModel
 import me.lingci.dy.player.ui.compose.sort.SortSpec
-import me.lingci.dy.player.ui.media.MediaHelper
+import me.lingci.dy.player.data.media.MediaHelper
+import me.lingci.dy.player.ui.danmaku_binding.isUsableBindingTrack
+import me.lingci.dy.player.ui.long_video.PlayHelper
 import me.lingci.dy.player.util.AppUtil
 import me.lingci.dy.player.util.CoverHelper
 import me.lingci.dy.player.util.LibraryCompat
 import me.lingci.dy.player.util.MediaManger
+import me.lingci.dy.player.util.MediaVideoLoader
 import me.lingci.dy.player.util.SeriesKey
+import me.lingci.dy.player.util.StoragePermissionRequiredException
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.dy.player.util.decodeHtmlEntities
 import me.lingci.dy.player.util.thumb.RemoteThumbSource
@@ -62,7 +66,9 @@ data class ShortCardUiModel(
     val id: String,
     val title: String,
     val thumbPath: String?,
-    val aspectRatio: Float
+    val aspectRatio: Float,
+    /** 可用的绑定弹幕轨道数，与弹幕绑定页同口径；0 表示未绑定或不展示 */
+    val dmCount: Int = 0
 )
 
 /**
@@ -130,8 +136,6 @@ data class DetailUiState(
     /** 回前台重读当前媒体库；旧内容保持可见 */
     val refreshing: Boolean = false
 )
-
-private class StoragePermissionRequiredException : Exception()
 
 class DetailViewModel(private val app: Application) : ViewModel() {
 
@@ -259,7 +263,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             ordered = withContext(Dispatchers.Default) { filterAndSort(rows, "", sort) }
 
             // 首屏只解析一屏多一点：短视频库常常上千条，全量解析等于每次进页面都做一次全盘 IO
-            val first = resolvePage(ordered, 0, FIRST_PAGE)
+            val first = resolvePage(ordered, 0, FIRST_PAGE, withDmCount = !base.shortMode)
             loadedEnd = first.size
             _state.value = DetailUiState(
                 phase = DetailPhase.Content,
@@ -320,7 +324,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             if (sort.modeOr(DetailSortField.Default) == DetailSortField.Modified) ensureModifiedTimes()
             ordered = withContext(Dispatchers.Default) { filterAndSort(rows, latest.query, sort) }
             val resolveCount = minOf(maxOf(FIRST_PAGE, latest.entries.size), ordered.size)
-            val resolved = resolvePage(ordered, 0, resolveCount)
+            val resolved = resolvePage(ordered, 0, resolveCount, withDmCount = !base.shortMode)
             loadedEnd = resolved.size
             _state.value = latest.copy(
                 media = base.media,
@@ -379,7 +383,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         val gen = generation
         pageJob = viewModelScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
-            val page = resolvePage(ordered, start, PAGE_SIZE)
+            val page = resolvePage(ordered, start, PAGE_SIZE, withDmCount = !current.shortMode)
             if (gen != generation) return@launch
             if (page.isEmpty()) {
                 _state.value = _state.value.copy(hasMore = false)
@@ -424,7 +428,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             val merged = _state.value.entries.toMutableList()
             var end = loadedEnd
             while (end <= target) {
-                val page = resolvePage(ordered, end, PAGE_SIZE)
+                val page = resolvePage(ordered, end, PAGE_SIZE, withDmCount = !current.shortMode)
                 if (page.isEmpty()) break
                 merged += page
                 end += page.size
@@ -476,7 +480,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             val merged = _state.value.entries.toMutableList()
             var end = loadedEnd
             while (end <= target) {
-                val page = resolvePage(ordered, end, PAGE_SIZE)
+                val page = resolvePage(ordered, end, PAGE_SIZE, withDmCount = !current.shortMode)
                 if (page.isEmpty()) break
                 merged += page
                 end += page.size
@@ -542,6 +546,8 @@ class DetailViewModel(private val app: Application) : ViewModel() {
     /** 片头片尾偏移：先更新 UI 状态再落库，避免要等 IO 才刷新头部。 */
     fun updateOpEd(op: Int, ed: Int) {
         val media = _state.value.media ?: return
+        // 播放列表是内存还原的 MediaData，写库不会持久化（UI 入口也已隐藏），这里兜底拒绝
+        if (!media.type.isLibraryType) return
         media.opOffset = op
         media.edOffset = ed
         _state.value = _state.value.copy(opOffset = op, edOffset = ed)
@@ -565,7 +571,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
 
         val sorted = withContext(Dispatchers.Default) { filterAndSort(rows, query, sort) }
         ordered = sorted
-        val first = resolvePage(ordered, 0, FIRST_PAGE)
+        val first = resolvePage(ordered, 0, FIRST_PAGE, withDmCount = !_state.value.shortMode)
         loadedEnd = first.size
         _state.value = _state.value.copy(
             query = query,
@@ -645,7 +651,8 @@ class DetailViewModel(private val app: Application) : ViewModel() {
     private suspend fun resolvePage(
         source: List<VideoRow>,
         from: Int,
-        size: Int
+        size: Int,
+        withDmCount: Boolean
     ): List<DetailEntryUi> {
         if (from >= source.size || size <= 0) return emptyList()
         val end = minOf(from + size, source.size)
@@ -656,7 +663,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
                     permits.withPermit {
                         val row = source[index]
                         DetailEntryUi(
-                            card = cardOf(row),
+                            card = cardOf(row, withDmCount),
                             playIndex = index,
                             lastPlay = row.video.lastPlay
                         )
@@ -666,7 +673,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         }
     }
 
-    private fun cardOf(row: VideoRow): ShortCardUiModel {
+    private fun cardOf(row: VideoRow, withDmCount: Boolean): ShortCardUiModel {
         cardCache[row.key]?.let { return it }
         // 目录只取一次：externalCacheDir 是 Binder 调用，按项取在千级列表里非常可观
         val thumbFile = File(thumbDir, "${row.key}.${AppUtil.THUMB_TYPE}")
@@ -679,11 +686,16 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             id = row.key,
             title = row.title,
             thumbPath = thumbPath,
-            aspectRatio = ThumbCache.aspectRatio(thumbPath)
+            aspectRatio = ThumbCache.aspectRatio(thumbPath),
+            dmCount = if (withDmCount) boundDmCount(row.video) else 0
         )
         cardCache[row.key] = card
         return card
     }
+
+    /** 绑定弹幕数口径与弹幕绑定页一致：只计可用轨道，缓存文件缺失的本地轨道不算。 */
+    private fun boundDmCount(video: VideoData): Int =
+        PlayHelper.loadInfoSync(app, video)?.dmTrack.orEmpty().count { it.isUsableBindingTrack() }
 
     /** 按时间排序前一次性把全量 mtime 读进内存（IO + 4 路并发），排序本身只读 Map。 */
     private suspend fun ensureModifiedTimes() = withContext(Dispatchers.IO) {
@@ -822,63 +834,8 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         )
     }
 
-    private suspend fun loadVideos(media: MediaData): List<VideoData> {
-        return when (media.type) {
-            MediaLibType.HISTORY -> DatabaseManager.playHistoryDao.listHistoryVideos()
-            MediaLibType.LIKE -> DatabaseManager.favoriteDao.listFavoriteVideos()
-            MediaLibType.PLAYLIST -> {
-                val items = if (media.items.isNotEmpty()) media.items
-                else DatabaseManager.playlistItemDao.listVideosByPlaylist(media.id)
-                LibraryCompat.sortByParentPath(items.toMutableList())
-            }
-            MediaLibType.DEFAULT, MediaLibType.LOCAL -> {
-                // 权限被拒时 File.listFiles 返回 null，不能当成「空媒体库」推给 UI
-                if (!PermissionUtil.hasStorageAccess(app)) {
-                    throw StoragePermissionRequiredException()
-                }
-                val path = media.path.ifBlank { FileOperator.movieFolder.path }
-                FileOperator.getSortedFiles(File(path), FileOperator.VIDEO_EXTENSIONS).map { VideoData(it) }
-            }
-            // 浏览器“添加到媒体库”只落 MediaData，不会把远端目录扫进 video_data；
-            // 这里按绑定资源库实时列目录，与旧版 MediaDetailActivity.handleRemoteStorage 一致。
-            MediaLibType.WEBDAV, MediaLibType.SMB -> loadRemoteVideos(media)
-            else -> DatabaseManager.videoDataDao.listByMedia(media.id)
-        }
-    }
-
-    private suspend fun loadRemoteVideos(media: MediaData): List<VideoData> {
-        val sources = DatabaseManager.sourceDataDao.list()
-        val storageId = LibraryCompat.effectiveStorageId(media, sources) ?: return emptyList()
-        val source = sources.firstOrNull { it.id == storageId } ?: return emptyList()
-        val storage = source.toStorage() ?: return emptyList()
-        return try {
-            if (!storage.testConnect()) return emptyList()
-            val videos = mutableListOf<VideoData>()
-            storage.listFile(media.path, false).collect { item ->
-                if (item.isFile && item.name.isVideo()) {
-                    videos += VideoData().apply {
-                        name = item.name
-                        videoUrl = storage.fullPath(item.path)
-                        putToken(storage.getToken())
-                        type = source.storageType()
-                        parentPath = item.path.substringBeforeLast("/").substringAfterLast("/")
-                        mediaId = media.id
-                        // 远端没有本地文件可 stat，「按修改时间排序」只能靠列目录带回的时间戳
-                        lastModified = item.lastModified
-                        id = md5()
-                    }
-                }
-            }
-            videos
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.d(TAG, "加载远端媒体库失败: ${media.title} ${e.message}")
-            emptyList()
-        } finally {
-            storage.release()
-        }
-    }
+    private suspend fun loadVideos(media: MediaData): List<VideoData> =
+        MediaVideoLoader.load(app, media)
 
     /**
      * 剧集根库：根目录只有季子目录时逐季下钻。

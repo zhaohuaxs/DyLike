@@ -56,7 +56,17 @@ internal class PlayerApp : Application() {
         initDkPlayer()
         initCrash()
         migrateLegacyNeuralSuperResolution()
+        publishShortcuts()
         checkMigration()
+    }
+
+    /** 注册桌面图标长按快捷方式（自动播放 / 播放历史） */
+    private fun publishShortcuts() {
+        try {
+            me.lingci.dy.player.util.AppShortcuts.publishDynamicShortcuts(this)
+        } catch (e: Exception) {
+            Log.d(TAG, "publishDynamicShortcuts failed: ${e.message}", e)
+        }
     }
 
     /** NCNN 超分已移除：把旧开关的一次性迁移放在启动最前面，后续读取只看 SGSR1 开关。 */

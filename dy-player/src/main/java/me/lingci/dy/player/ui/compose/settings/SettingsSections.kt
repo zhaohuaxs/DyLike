@@ -689,7 +689,7 @@ private val shortTitlePreviewExamples = listOf(
 private val shortTitleMaxLinesOptions = listOf(0, 2, 3, 4, 5)
 
 /**
- * 短视频标题策略：对齐旧 [me.lingci.dy.player.ui.tool.ShortTitleStrategyDialog]。
+ * 短视频标题策略对话框。
  *
  * 六项参数（策略 / 分隔符 / 首行正则 / 最大行数 / 首行开头文本 / 第二行开头文本）必须一起确认，
  * 因为格式化器是组合生效的——单独改分隔符再改策略会让中间态看起来像坏掉。

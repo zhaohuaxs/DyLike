@@ -18,7 +18,7 @@ import me.lingci.dy.player.R
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.room.DatabaseManager
-import me.lingci.dy.player.ui.media.MediaHelper
+import me.lingci.dy.player.data.media.MediaHelper
 import me.lingci.dy.player.util.LibraryCompat
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.lib.base.util.PermissionUtil

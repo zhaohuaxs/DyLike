@@ -27,7 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +39,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import me.lingci.dy.player.R
 import me.lingci.dy.player.entity.SourceData
@@ -58,6 +62,14 @@ fun SourcesScreen(
 ) {
     val viewModel: SourcesViewModel = viewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // 每次回到前台重测外部资源库的连接状态（本地与串流不检测）
+    LaunchedEffect(lifecycleOwner, viewModel) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.refreshConnections()
+        }
+    }
 
     SourcesContent(
         state = state,
@@ -110,26 +122,29 @@ private fun SourcesContent(
             SourcesUiState.Loading -> LoadingRow()
             is SourcesUiState.Error -> ErrorRow(state.message)
             is SourcesUiState.Content -> state.sources.forEach { source ->
-                val type = source.type ?: StorageType.LOCAL_STORAGE
+                val type = source.storageType()
+                // 本地与串流不展示连接状态；外部资源库按真实检测结果显示
+                val external = source.isCustomType()
+                val connectStatus = state.connectStatus[source.id] ?: SourceConnectStatus.Checking
                 SourceCard(
                     icon = sourceIcon(type),
                     title = source.title,
                     detail = source.siteUrl.ifBlank { source.schema.ifBlank { stringResource(R.string.source_detail_unconfigured) } },
-                    status = if (type == StorageType.LOCAL_STORAGE || type == StorageType.STREAM_LINK) {
-                        stringResource(R.string.source_status_available)
-                    } else {
-                        stringResource(R.string.library_type_online)
+                    status = if (external) connectStatusText(connectStatus) else null,
+                    statusColor = when (connectStatus) {
+                        SourceConnectStatus.Checking -> c.textTertiary
+                        SourceConnectStatus.Online -> c.success
+                        SourceConnectStatus.Offline -> MaterialTheme.colorScheme.error
                     },
-                    statusColor = c.success,
                     onClick = {
                         if (type == StorageType.STREAM_LINK) streamDialogOpen = true
                         else onBrowser(source)
                     },
-                    // 内置源（本地/外部存储、串流）在旧版也是不可编辑/删除的，这里保持同样的边界
-                    onLongClick = if (type == StorageType.LOCAL_STORAGE || type == StorageType.STREAM_LINK) {
-                        null
-                    } else {
+                    // 内置源（本地存储、串流）在旧版也是不可编辑/删除的，这里保持同样的边界
+                    onLongClick = if (external) {
                         { actionTarget = source }
+                    } else {
+                        null
                     }
                 )
             }
@@ -241,6 +256,13 @@ private fun ErrorRow(message: String) {
     )
 }
 
+@Composable
+private fun connectStatusText(status: SourceConnectStatus): String = when (status) {
+    SourceConnectStatus.Checking -> stringResource(R.string.source_status_checking)
+    SourceConnectStatus.Online -> stringResource(R.string.source_status_online)
+    SourceConnectStatus.Offline -> stringResource(R.string.source_status_offline)
+}
+
 private fun sourceIcon(type: StorageType): ImageVector = when (type) {
     StorageType.LOCAL_STORAGE -> Icons.Default.PhoneAndroid
     StorageType.WEBDAV -> Icons.Default.CloudQueue
@@ -274,7 +296,13 @@ private fun SourcesContentPreview() {
     )
     DyLikeTheme(mode = ThemeMode.Light, brand = BrandHue.Purple, dynamicColor = false) {
         SourcesContent(
-            state = SourcesUiState.Content(sample),
+            state = SourcesUiState.Content(
+                sources = sample,
+                connectStatus = mapOf(
+                    "dav-1" to SourceConnectStatus.Online,
+                    "smb-1" to SourceConnectStatus.Offline
+                )
+            ),
             onBrowser = {},
             onPlayStream = { _, _ -> },
             onSaveSource = {},

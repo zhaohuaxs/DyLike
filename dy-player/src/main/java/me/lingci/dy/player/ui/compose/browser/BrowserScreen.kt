@@ -181,6 +181,7 @@ fun BrowserScreen(
             searchQuery = ""
         },
         onRequestPermission = requestStoragePermission,
+        onRetry = viewModel::retryDir,
         onCrumbClick = viewModel::navigateTo,
         onQueryChange = { searchQuery = it },
         onSortKey = viewModel::setSortKey,
@@ -253,6 +254,7 @@ private fun BrowserContent(
     onBack: () -> Unit,
     onSelectVolume: (StorageVolume) -> Unit,
     onRequestPermission: () -> Unit,
+    onRetry: () -> Unit = {},
     onCrumbClick: (Int) -> Unit,
     onQueryChange: (String) -> Unit,
     onSortKey: (FileSortKey) -> Unit,
@@ -346,11 +348,13 @@ private fun BrowserContent(
 
         if (error != null) {
             val permissionDenied = error == BrowserError.StoragePermission
+            val listFailed = error == BrowserError.ListFailed
             val message = stringResource(
                 when (error) {
                     BrowserError.UnsupportedSource -> R.string.browser_source_unsupported
                     BrowserError.ConnectFailed -> R.string.browser_connect_failed
                     BrowserError.StoragePermission -> R.string.permission_storage_title
+                    BrowserError.ListFailed -> R.string.browser_list_failed
                 }
             )
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -361,10 +365,17 @@ private fun BrowserContent(
                         else R.string.browser_error_body
                     ),
                     stringResource(
-                        if (permissionDenied) R.string.permission_grant
-                        else R.string.action_back
+                        when {
+                            permissionDenied -> R.string.permission_grant
+                            listFailed -> R.string.action_retry
+                            else -> R.string.action_back
+                        }
                     ),
-                    if (permissionDenied) onRequestPermission else onBack
+                    when {
+                        permissionDenied -> onRequestPermission
+                        listFailed -> onRetry
+                        else -> onBack
+                    }
                 )
             }
             return@Column

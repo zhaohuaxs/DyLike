@@ -1,4 +1,4 @@
-package me.lingci.dy.player.ui.main
+package me.lingci.dy.player.util
 
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -6,8 +6,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.lingci.dy.player.entity.VersionData
-import me.lingci.dy.player.util.AppUtil
-import me.lingci.dy.player.util.SpUtil
 import me.lingci.lib.base.okhttp.httpGet
 import me.lingci.lib.base.util.CodeUtil
 import me.lingci.lib.base.util.JsonUtil

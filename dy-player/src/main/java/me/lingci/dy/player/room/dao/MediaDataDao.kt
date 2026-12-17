@@ -62,6 +62,38 @@ interface MediaDataDao {
     @Query("SELECT count(*) FROM media_data WHERE media_type IN (1,2,3,4,7) AND is_virtual = 0")
     fun observeCount(): Flow<Int>
 
+    /**
+     * 按存储源过滤的媒体库总数。
+     *
+     * [storageId] 传 `__builtin_local__` 表示本地源：本地媒体的 storage_id 为空，
+     * 所以用 media_type IN (1,2)（DEFAULT/LOCAL）判定，避免把 storage_id 同样为空的在线媒体算进来。
+     */
+    @Query(
+        """
+        SELECT count(*) FROM media_data
+        WHERE media_type IN (1,2,3,4,7) AND is_virtual = 0
+          AND (
+            (:storageId = '__builtin_local__' AND media_type IN (1,2))
+            OR COALESCE(storage_id, '') = :storageId
+          )
+        """
+    )
+    fun observeCountByStorage(storageId: String): Flow<Int>
+
+    /** 按存储源过滤后存在的媒体类型（首页类型 chip 只列当前源里有的类型） */
+    @Query(
+        """
+        SELECT DISTINCT media_type FROM media_data
+        WHERE media_type IN (1,2,3,4,7) AND is_virtual = 0
+          AND (
+            (:storageId = '__builtin_local__' AND media_type IN (1,2))
+            OR COALESCE(storage_id, '') = :storageId
+          )
+        ORDER BY media_type
+        """
+    )
+    fun observeTypesByStorage(storageId: String): Flow<List<MediaLibType>>
+
     @Query("SELECT * FROM media_data WHERE storage_id = :storageId AND media_type IN (1,2,3,4,7) AND is_virtual = 0")
     fun observeByStorage(storageId: String): Flow<List<MediaData>>
 
@@ -133,4 +165,8 @@ interface MediaDataDao {
 
     @Query("UPDATE media_data SET play_last = :playLast, last_played_at = :lastPlayedAt WHERE id = :id")
     suspend fun updatePlayLast(id: String, playLast: String, lastPlayedAt: Long)
+
+    /** 备份恢复用：清空整表（需在调用方事务内执行，避免留下空库窗口） */
+    @Query("DELETE FROM media_data")
+    suspend fun deleteAll()
 }

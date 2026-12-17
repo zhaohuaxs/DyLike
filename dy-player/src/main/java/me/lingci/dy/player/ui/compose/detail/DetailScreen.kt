@@ -70,7 +70,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -548,6 +547,7 @@ fun DetailScreen(
                             opValue = state.opOffset.formatTime(),
                             edValue = state.edOffset.formatTime(),
                             showDanmaku = showDanmaku,
+                            opEdEnabled = state.media?.type?.isLibraryType == true,
                             seasons = state.seasons,
                             onPlay = {
                                 onPlay(playList, lastPlayedIndex ?: 0, false, state.seasonLabel)
@@ -611,6 +611,7 @@ fun DetailScreen(
                             opValue = state.opOffset.formatTime(),
                             edValue = state.edOffset.formatTime(),
                             showDanmaku = showDanmaku,
+                            opEdEnabled = state.media?.type?.isLibraryType == true,
                             seasons = state.seasons,
                             onPlay = {
                                 onPlay(playList, lastPlayedIndex ?: 0, false, state.seasonLabel)
@@ -676,6 +677,8 @@ private fun DetailHeaderBlock(
     opValue: String,
     edValue: String,
     showDanmaku: Boolean,
+    /** 片头片尾只有落库的媒体库才能保存；播放列表是内存还原的 MediaData，入口不显示 */
+    opEdEnabled: Boolean = true,
     seasons: List<SeasonUi>,
     modifier: Modifier = Modifier,
     onPlay: () -> Unit,
@@ -690,6 +693,7 @@ private fun DetailHeaderBlock(
             opValue = opValue,
             edValue = edValue,
             showDanmaku = showDanmaku,
+            opEdEnabled = opEdEnabled,
             onPlay = onPlay,
             onOpEdClick = onOpEdClick,
             onDanmakuClick = onDanmakuClick
@@ -754,7 +758,6 @@ private fun EpisodeList(
                 itemsIndexed(state.entries, key = { _, entry -> entry.card.id }) { _, entry ->
                     EpisodeRow(
                         card = entry.card,
-                        index = entry.playIndex,
                         isLastPlayed = entry.lastPlay,
                         onClick = {
                             onPlay(state.playList, entry.playIndex, false, state.seasonLabel)
@@ -865,6 +868,7 @@ private fun CoverHeader(
     opValue: String,
     edValue: String,
     showDanmaku: Boolean,
+    opEdEnabled: Boolean = true,
     onPlay: () -> Unit,
     onOpEdClick: () -> Unit,
     onDanmakuClick: () -> Unit
@@ -897,15 +901,17 @@ private fun CoverHeader(
                 Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(28.dp), tint = Color.White)
             }
         }
-        Column(
-            Modifier.align(Alignment.TopEnd).padding(10.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color.Black.copy(alpha = 0.4f))
-                .clickable(onClick = onOpEdClick)
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            Text("OP $opValue", style = DyLikeType.meta, color = Color.White)
-            Text("ED $edValue", style = DyLikeType.meta, color = Color.White)
+        if (opEdEnabled) {
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(10.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.4f))
+                    .clickable(onClick = onOpEdClick)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text("OP $opValue", style = DyLikeType.meta, color = Color.White)
+                Text("ED $edValue", style = DyLikeType.meta, color = Color.White)
+            }
         }
         if (showDanmaku) {
             Surface(
@@ -979,17 +985,16 @@ private fun SeasonTabRow(
 @Composable
 private fun EpisodeRow(
     card: ShortCardUiModel,
-    index: Int,
     isLastPlayed: Boolean,
     onClick: () -> Unit
 ) {
     val c = LocalDyLikeColors.current
-    val playLabel = stringResource(R.string.cd_play_episode, index + 1)
-    val description = stringResource(
-        if (isLastPlayed) R.string.cd_episode_last_played else R.string.cd_episode_desc,
-        index + 1,
-        card.title
-    )
+    val playLabel = stringResource(R.string.cd_play)
+    val description = buildList {
+        add(card.title)
+        if (isLastPlayed) add(stringResource(R.string.detail_last_played))
+        if (card.dmCount > 0) add(stringResource(R.string.cd_episode_dm_bound, card.dmCount))
+    }.joinToString("，")
     Row(
         Modifier
             .fillMaxWidth()
@@ -1030,13 +1035,23 @@ private fun EpisodeRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            "${index + 1}",
-            style = DyLikeType.meta,
-            color = c.textTertiary,
-            modifier = Modifier.size(28.dp),
-            textAlign = TextAlign.Center
-        )
+        if (card.dmCount > 0) {
+            Spacer(Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painterResource(R.drawable.ic_dm_track),
+                    contentDescription = null,
+                    tint = c.textTertiary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "${card.dmCount}",
+                    style = DyLikeType.meta,
+                    color = c.textTertiary
+                )
+            }
+        }
     }
 }
 
@@ -1231,7 +1246,12 @@ private fun DetailSeasonsPreview() {
                 id = "preview-season-$index",
                 title = "第 ${index + 1} 集",
                 thumbPath = null,
-                aspectRatio = 16f / 9f
+                aspectRatio = 16f / 9f,
+                dmCount = when (index) {
+                    0 -> 2
+                    1 -> 1
+                    else -> 0
+                }
             ),
             playIndex = index,
             lastPlay = index == 0

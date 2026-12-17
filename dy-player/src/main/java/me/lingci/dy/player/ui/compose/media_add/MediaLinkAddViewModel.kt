@@ -19,7 +19,7 @@ import me.lingci.dy.player.R
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.room.DatabaseManager
-import me.lingci.dy.player.ui.media.MediaHelper
+import me.lingci.dy.player.data.media.MediaHelper
 import me.lingci.dy.player.util.decodeHtmlEntities
 
 /** 「在线媒体库」表单状态：只有渲染需要的字段，实体留在 ViewModel 里。 */

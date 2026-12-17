@@ -51,4 +51,8 @@ interface SourceDataDao {
     @Delete
     suspend fun delete(sourceData: SourceData)
 
+    /** 备份恢复用：清空整表（需在调用方事务内执行，避免留下空库窗口） */
+    @Query("DELETE FROM source_data")
+    suspend fun deleteAll()
+
 }

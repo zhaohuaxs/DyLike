@@ -36,7 +36,8 @@ fun libraryPageQuery(
     limit: Int,
     offset: Int,
     query: String,
-    type: MediaLibType?
+    type: MediaLibType?,
+    storageId: String? = null
 ): RoomRawQuery {
     val dir = if (ascending) "ASC" else "DESC"
     val anchorFieldClause = when (field) {
@@ -108,6 +109,11 @@ fun libraryPageQuery(
                 )
             )
                 AND (?2 = -1 OR representative.media_type = ?2)
+                AND (
+                    ?5 = ''
+                    OR (?5 = '__builtin_local__' AND representative.media_type IN (1,2))
+                    OR COALESCE(representative.storage_id, '') = ?5
+                )
             ORDER BY
                 anchor.pinned DESC,
                 anchor.pinned_at DESC,
@@ -120,6 +126,7 @@ fun libraryPageQuery(
             statement.bindLong(2, type?.value?.toLong() ?: -1L)
             statement.bindLong(3, limit.toLong())
             statement.bindLong(4, offset.toLong())
+            statement.bindText(5, storageId.orEmpty())
         }
     )
 }

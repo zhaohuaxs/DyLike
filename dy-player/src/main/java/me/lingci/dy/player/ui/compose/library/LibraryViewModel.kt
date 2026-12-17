@@ -26,10 +26,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.lingci.dy.player.R
 import me.lingci.dy.player.entity.CoverType
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.MediaLibType
 import me.lingci.dy.player.entity.SourceData
+import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.room.DatabaseManager
 import me.lingci.dy.player.room.dao.MediaDataDao
 import me.lingci.dy.player.room.entity.LibraryCardRow
@@ -41,6 +43,7 @@ import me.lingci.dy.player.util.AppUtil
 import me.lingci.dy.player.util.CoverHelper
 import me.lingci.dy.player.util.CoverProcessor
 import me.lingci.dy.player.util.LibraryCompat
+import me.lingci.dy.player.util.MediaVideoLoader
 import me.lingci.dy.player.util.SeriesKey
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.dy.player.util.decodeHtmlEntities
@@ -57,6 +60,13 @@ data class ResumeItemUi(
     val coverPath: String?
 )
 
+/** 媒体库来源筛选选项：id 对应 [LibraryCompat.sourceId] / 本地内置源 id。 */
+@Immutable
+data class StorageFilterOption(
+    val id: String,
+    val title: String
+)
+
 enum class LibraryPhase { Loading, Content, Empty, Error }
 
 /** 一次性提示：只回传计数，文案由路由层解析，ViewModel 不碰 Context。 */
@@ -65,6 +75,10 @@ sealed interface LibraryEvent {
     data class BatchDeleted(val deleted: Int, val failed: Int, val partial: Int = 0) : LibraryEvent
     data object AutoPlaySet : LibraryEvent
     data object AutoPlayCleared : LibraryEvent
+    /** 长按「添加到播放列表」：分集已在 IO 线程加载好，由路由层弹出播放列表选择器 */
+    data class AddToPlaylist(val videos: List<VideoData>) : LibraryEvent
+    /** 该媒体库当前没有可加入播放列表的视频 */
+    data object NoVideosFound : LibraryEvent
 }
 
 internal data class SelectionState(
@@ -116,7 +130,13 @@ data class LibraryUiState(
     /** 批量删除进行中：禁用重复确认，并避免加载态提前剪掉失败项 */
     val deleting: Boolean = false,
     /** 启动自动播放目标；媒体库与播放列表互斥 */
-    val autoPlayMediaId: String = ""
+    val autoPlayMediaId: String = "",
+    /** 按存储源过滤：null = 全部；非空为 storageId（本地源是 `__builtin_local__`） */
+    val storageFilter: String? = null,
+    /** 当前存储源标题，供筛选胶囊文案；未过滤时为空串 */
+    val storageFilterTitle: String = "",
+    /** 可供长按「全部」切换的来源：内置本地源 + 库内 WebDAV/SMB（串流源没有媒体库聚合） */
+    val storageOptions: List<StorageFilterOption> = emptyList()
 )
 
 /**
@@ -153,11 +173,17 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val storageAccessFlow = MutableStateFlow(PermissionUtil.hasStorageAccess(app))
     private val queryFlow = MutableStateFlow("")
     private val typeFilterFlow = MutableStateFlow<MediaLibType?>(null)
+    private val storageFilterFlow = MutableStateFlow<String?>(null)
     private val retryFlow = MutableStateFlow(0)
 
-    private data class QueryFilters(val query: String, val type: MediaLibType?)
-    private val filtersFlow = combine(queryFlow, typeFilterFlow, retryFlow) { query, type, _ ->
-        QueryFilters(query, type)
+    private data class QueryFilters(val query: String, val type: MediaLibType?, val storage: String?)
+    private val filtersFlow = combine(
+        queryFlow,
+        typeFilterFlow,
+        storageFilterFlow,
+        retryFlow
+    ) { query, type, storage, _ ->
+        QueryFilters(query, type, storage)
     }
 
     private data class QueryInput(
@@ -194,7 +220,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                             limit = input.pageSize + 1,
                             offset = 0,
                             query = input.filters.query,
-                            type = input.filters.type
+                            type = input.filters.type,
+                            storageId = input.filters.storage
                         )
                     ).map { rows -> LibraryRows.Ready(rows) }
                 )
@@ -209,6 +236,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         replay = 1
     )
 
+    /** 存储源过滤后的计数与类型：未过滤时退化成全库查询，避免过滤态显示全库总数 */
+    private val countFlow = storageFilterFlow.flatMapLatest { storage ->
+        if (storage == null) mediaDao.observeCount() else mediaDao.observeCountByStorage(storage)
+    }
+
+    private val typesFlow = storageFilterFlow.flatMapLatest { storage ->
+        if (storage == null) mediaDao.observeLibraryTypes() else mediaDao.observeTypesByStorage(storage)
+    }
+
     val state: StateFlow<LibraryUiState> = combine(
         mediaFlow,
         DatabaseManager.sourceDataDao.observeAll(),
@@ -218,11 +254,14 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     ) { media, sources, resume, size, sort ->
         Snapshot(media, sources, resume, size, sort)
     }
+        .combine(storageFilterFlow) { snapshot, storage ->
+            snapshot.copy(storageFilter = storage)
+        }
         .mapLatest { snapshot -> withContext(Dispatchers.IO) { buildState(snapshot) } }
-        .combine(mediaDao.observeCount()) { ui, count ->
+        .combine(countFlow) { ui, count ->
             ui.copy(totalCount = if (storageAccessFlow.value) count else 0)
         }
-        .combine(mediaDao.observeLibraryTypes()) { ui, types ->
+        .combine(typesFlow) { ui, types ->
             ui.copy(
                 availableTypes = if (storageAccessFlow.value) {
                     types.filter { it != MediaLibType.DEFAULT }
@@ -277,6 +316,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun clearFilters() {
         queryFlow.value = ""
         typeFilterFlow.value = null
+        storageFilterFlow.value = null
+        pageSize.value = MediaDataDao.PAGE_SIZE
+    }
+
+    /** 只清除存储源过滤（类型/搜索条件保留）；[storageId] 为空串等价于取消 */
+    fun setStorageFilter(storageId: String?) {
+        val normalized = storageId?.takeIf { it.isNotBlank() }
+        if (storageFilterFlow.value == normalized) return
+        storageFilterFlow.value = normalized
         pageSize.value = MediaDataDao.PAGE_SIZE
     }
 
@@ -328,6 +376,59 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearSelection() {
         selectionFlow.value = SelectionState()
+    }
+
+    /** 全选当前已加载（且已应用搜索/类型/来源筛选）的卡片 */
+    fun selectAllVisible() {
+        val visible = state.value.media.mapTo(HashSet()) { it.cardKey }
+        selectionFlow.update { current ->
+            if (!current.active) current else current.copy(ids = visible)
+        }
+    }
+
+    /** 反选当前已加载的卡片：已选变未选、未选变已选 */
+    fun invertSelection() {
+        val visible = state.value.media.map { it.cardKey }.toSet()
+        selectionFlow.update { current ->
+            if (!current.active) current else current.copy(ids = visible - current.ids)
+        }
+    }
+
+    /**
+     * 长按「添加到播放列表」：加载该卡片的全部视频后交给路由层弹选择器。
+     *
+     * 多季卡片会展开成该剧全部分季的视频；加载与权限错误统一按「没有视频」提示，
+     * 因为这里是用户主动触发的动作，失败要有可见反馈而不是静默无响应。
+     */
+    fun addToPlaylist(card: MediaUiModel) {
+        viewModelScope.launch {
+            val videos = withContext(Dispatchers.IO) {
+                try {
+                    loadCardVideos(card)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    emptyList()
+                }
+            }
+            if (videos.isEmpty()) {
+                _events.send(LibraryEvent.NoVideosFound)
+            } else {
+                _events.send(LibraryEvent.AddToPlaylist(videos))
+            }
+        }
+    }
+
+    private suspend fun loadCardVideos(card: MediaUiModel): List<VideoData> {
+        val app = getApplication<Application>()
+        val mediaList = if (card.seriesKey.isBlank()) {
+            listOfNotNull(mediaDao.getById(card.id))
+        } else {
+            mediaDao.listBySeriesKey(card.seriesKey)
+        }
+        return mediaList.flatMap { media ->
+            MediaVideoLoader.load(app, media, assignParentMediaId = true)
+        }
     }
 
     /**
@@ -503,6 +604,30 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 coverPath = if (thumbFile.exists()) thumbFile.absolutePath else null
             )
         }
+        // 来源选项与过滤标题同源：内置本地源不落 source_data，单独补一项；
+        // 串流播放没有媒体库聚合（storage_id 不会落在媒体行上），不列入可选来源。
+        val storageOptions = buildList {
+            add(
+                StorageFilterOption(
+                    id = LibraryCompat.builtinLocalId(),
+                    title = getApplication<Application>().getString(R.string.title_local_storage)
+                )
+            )
+            snapshot.sources.asSequence()
+                .filter { it.isCustomType() }
+                .sortedBy { it.index }
+                .forEach { source ->
+                    add(
+                        StorageFilterOption(
+                            id = LibraryCompat.sourceId(source),
+                            title = source.title.ifBlank { source.siteUrl }.decodeHtmlEntities()
+                        )
+                    )
+                }
+        }.distinctBy { it.id }
+        val storageFilterTitle = snapshot.storageFilter
+            ?.let { id -> storageOptions.firstOrNull { it.id == id }?.title }
+            .orEmpty()
         return LibraryUiState(
             phase = when (snapshot.media) {
                 LibraryRows.Loading -> LibraryPhase.Loading
@@ -513,7 +638,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             resumeItems = resumeItems,
             hasMore = snapshot.media is LibraryRows.Ready && snapshot.media.rows.size > snapshot.pageSize,
             sortField = snapshot.sort.modeOr(LibrarySortField.LastPlayed),
-            sortAscending = snapshot.sort.ascending
+            sortAscending = snapshot.sort.ascending,
+            storageFilter = snapshot.storageFilter,
+            storageFilterTitle = storageFilterTitle,
+            storageOptions = storageOptions
         )
     }
 
@@ -522,7 +650,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val sources: List<SourceData>,
         val resume: List<me.lingci.dy.player.room.entity.ResumeRow>,
         val pageSize: Int,
-        val sort: SortSpec
+        val sort: SortSpec,
+        val storageFilter: String? = null
     )
 
     private companion object {

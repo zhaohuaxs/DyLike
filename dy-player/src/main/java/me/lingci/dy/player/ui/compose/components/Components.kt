@@ -388,25 +388,53 @@ fun SettingRow(
     HorizontalDivider(color = c.hairline, modifier = Modifier.padding(horizontal = 20.dp))
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun StatePill(text: String, selected: Boolean, onClick: () -> Unit) {
+fun StatePill(
+    text: String,
+    selected: Boolean,
+    /** 尾部图标（如筛选胶囊的关闭 ×）：整颗胶囊仍是唯一点击区，图标只做可取消提示 */
+    trailingIcon: ImageVector? = null,
+    trailingIconDesc: String? = null,
+    /** 可选长按（如「全部」胶囊长按选择来源）；不传时只响应点击 */
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
     val c = LocalDyLikeColors.current
     val bg = if (selected) c.accent.copy(alpha = .14f) else c.surfaceRaised.copy(alpha = .68f)
     val fg = if (selected) c.accent else c.textSecondary
     val border = if (selected) c.accent.copy(alpha = .30f) else c.hairline
-    Text(
-        text,
-        color = fg,
-        style = MaterialTheme.typography.labelLarge,
-        maxLines = 1,
+    Row(
         modifier = Modifier.clip(CircleShape)
             .background(bg)
             .border(1.dp, border, CircleShape)
-            .clickable { onClick() }
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                }
+            )
             .heightIn(min = 32.dp)
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-            .wrapContentHeight(Alignment.CenterVertically)
-    )
+            .padding(start = 14.dp, end = if (trailingIcon != null) 10.dp else 14.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text,
+            color = fg,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1
+        )
+        if (trailingIcon != null) {
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = trailingIconDesc,
+                tint = fg,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
 }
 
 data class SortOption<T>(val value: T, val label: String)
@@ -785,7 +813,10 @@ fun SourceCard(
     status: String? = null,
     statusColor: Color = Color.Unspecified,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    actionIcon: ImageVector? = null,
+    actionDesc: String? = null,
+    onAction: (() -> Unit)? = null
 ) {
     val c = LocalDyLikeColors.current
     val shape = RoundedCornerShape(14.dp)
@@ -830,7 +861,10 @@ fun SourceCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
-
+        if (actionIcon != null && onAction != null) {
+            Spacer(Modifier.width(8.dp))
+            AppIconButton(actionIcon, actionDesc, onAction, tint = c.textSecondary)
+        }
     }
 }
 

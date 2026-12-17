@@ -64,4 +64,8 @@ interface PlaylistItemDao {
 
     @Query("DELETE FROM playlist_item WHERE playlist_id = :playlistId AND video_id = :videoId")
     suspend fun deleteByPlaylistAndVideo(playlistId: String, videoId: String)
+
+    /** 备份恢复用：清空整表（需在调用方事务内执行） */
+    @Query("DELETE FROM playlist_item")
+    suspend fun deleteAll()
 }

@@ -43,9 +43,9 @@ data class BrowserPrefs(
 enum class BrowserPhase { Loading, Content, Error }
 
 /**
- * 连接失败的原因。文案留在资源里：ViewModel 不持有 Context，也不该拿着 `getString` 的结果做状态。
+ * 连接失败或目录列举失败的原因。文案留在资源里：ViewModel 不持有 Context，也不该拿着 `getString` 的结果做状态。
  */
-enum class BrowserError { UnsupportedSource, ConnectFailed, StoragePermission }
+enum class BrowserError { UnsupportedSource, ConnectFailed, StoragePermission, ListFailed }
 
 /**
  * 浏览页状态。
@@ -261,6 +261,13 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** 复读当前目录：列举失败（网络抖动 / 鉴权失效）后的重试入口 */
+    fun retryDir() {
+        if (storage == null) return
+        browseJob?.cancel()
+        browseJob = viewModelScope.launch { loadDir(_state.value.currentPath) }
+    }
+
     private suspend fun loadDir(path: String) {
         val current = storage ?: return
         if (openedSource?.storageType() == StorageType.LOCAL_STORAGE && !hasStoragePermission()) {
@@ -268,20 +275,30 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val showHidden = _prefs.value.showHidden
-        _state.update { it.copy(loading = true, files = emptyList()) }
-        val items = withContext(Dispatchers.IO) {
-            buildList {
-                runCatching {
+        _state.update { it.copy(loading = true, files = emptyList(), error = null) }
+        // 列举失败不能呈现成「空目录」：网络抖动、鉴权失效与真没有文件必须可区分
+        val items: List<FileEntity>? = withContext(Dispatchers.IO) {
+            try {
+                buildList<FileEntity> {
                     current.listFile(path, false).collect { item ->
                         val visible = !item.isFile && (showHidden || item.name.notStartDot())
                         if (visible || item.name.isVideo()) add(item)
                     }
-                }.onFailure {
-                    android.util.Log.e(TAG, "listDir failed path=$path", it)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "listDir failed path=$path", e)
+                null
             }
         }
-        _state.update { it.copy(loading = false, files = items) }
+        if (items == null) {
+            _state.update {
+                it.copy(loading = false, files = emptyList(), error = BrowserError.ListFailed)
+            }
+        } else {
+            _state.update { it.copy(loading = false, files = items, error = null) }
+        }
     }
 
     /**

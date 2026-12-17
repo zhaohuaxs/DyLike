@@ -158,31 +158,48 @@ class BackupsViewModel(app: Application) : AndroidViewModel(app) {
         if (data.getString("backupType") != "dy_like") {
             return BackupsEvent.RestoreInvalid
         }
-        withContext(Dispatchers.IO) { restorePlayInfo(data) }
-        // SP 整体写回是一次 editor 提交，走 IO 线程，避免在主线程上碰磁盘
-        withContext(Dispatchers.IO) { restoreSp(data) }
-
         val schema = data.getInt("schema_version")
-        if (schema >= MigrationChecker.TARGET_SCHEMA_VERSION) {
-            // 新备份：删库重建 + 按 FK 依赖序单事务导入
-            return runCatching {
-                withContext(Dispatchers.IO) { restoreRoomTables(data.getJSONObject("tables")) }
-            }.fold(
-                onSuccess = { BackupsEvent.RestoreDone },
-                onFailure = { error ->
-                    Log.d(this@BackupsViewModel, "restoreRoomTables failed", error)
-                    BackupsEvent.RestoreFailed(error.message)
-                }
-            )
+        // 1. 新备份先完整解析校验 Room 表：坏数据在碰现网状态之前就拒绝
+        val roomTables: RoomTables? = if (schema >= MigrationChecker.TARGET_SCHEMA_VERSION) {
+            try {
+                withContext(Dispatchers.IO) { parseRoomTables(data) }
+            } catch (e: Exception) {
+                Log.d(this@BackupsViewModel, "restore validate failed", e)
+                return BackupsEvent.RestoreInvalid
+            }
+        } else {
+            null
         }
 
-        // 旧备份：SP JSON 已写回 → 删库 → 交迁移页按 SP 重建
-        withContext(Dispatchers.Main) {
-            LibraryCompat.migrateIfNeeded(sp)
-            DatabaseManager.closeAndReset()
-            context.deleteDatabase("dy_player.db")
+        // 2. 动现网前先拍 SP 与 info 目录快照；Room 表单事务重建，失败不会留下半截数据
+        return withContext(Dispatchers.IO) {
+            val spSnapshot = SpBackupCodec.encode(sp)
+            val infoSnapshot = snapshotPlayInfo()
+            try {
+                restorePlayInfo(data)
+                // SP 整体写回是一次 editor 提交，避免在主线程上碰磁盘
+                restoreSp(data)
+                if (roomTables != null) {
+                    restoreRoomTables(roomTables)
+                    BackupsEvent.RestoreDone
+                } else {
+                    // 旧备份：SP JSON 已写回 → 删库 → 交迁移页按 SP 重建
+                    withContext(Dispatchers.Main) {
+                        LibraryCompat.migrateIfNeeded(sp)
+                        DatabaseManager.closeAndReset()
+                        context.deleteDatabase("dy_player.db")
+                    }
+                    BackupsEvent.RestoreNeedsMigration
+                }
+            } catch (e: Exception) {
+                Log.d(this@BackupsViewModel, "restore failed, rolling back", e)
+                runCatching { SpBackupCodec.apply(sp, spSnapshot) }
+                    .onFailure { Log.d(this@BackupsViewModel, "rollback sp failed", it) }
+                runCatching { restorePlayInfoSnapshot(infoSnapshot) }
+                    .onFailure { Log.d(this@BackupsViewModel, "rollback play info failed", it) }
+                BackupsEvent.RestoreFailed(e.message)
+            }
         }
-        return BackupsEvent.RestoreNeedsMigration
     }
 
     private fun restorePlayInfo(data: JSONObject) {
@@ -299,36 +316,104 @@ class BackupsViewModel(app: Application) : AndroidViewModel(app) {
         if (data.hasKey("shortTitleMaxLines")) sp.shortTitleMaxLines = data.getInt("shortTitleMaxLines")
     }
 
+    /** 恢复前拍一份 info 目录快照：恢复失败时按它回滚（新增文件删除、原文件内容写回） */
+    private fun snapshotPlayInfo(): InfoSnapshot {
+        val dir = context.getExternalFilesDir("info")
+        val files = LinkedHashMap<String, String>()
+        if (dir != null && dir.isDirectory) {
+            dir.listFiles()?.filter { it.isFile }?.forEach { file ->
+                runCatching { files[file.name] = file.readText() }
+            }
+        }
+        return InfoSnapshot(dir != null && dir.exists(), files)
+    }
+
+    private fun restorePlayInfoSnapshot(snapshot: InfoSnapshot) {
+        val dir = context.getExternalFilesDir("info") ?: return
+        if (!snapshot.existed) {
+            dir.listFiles()?.filter { it.isFile }?.forEach { it.delete() }
+            return
+        }
+        val existing = dir.listFiles()?.filter { it.isFile }?.associateBy { it.name }.orEmpty()
+        existing.keys.filter { it !in snapshot.files }.forEach { existing[it]?.delete() }
+        snapshot.files.forEach { (name, content) ->
+            File(dir, name).apply {
+                if (!exists()) createNew()
+                writeText(content)
+            }
+        }
+    }
+
+    private data class InfoSnapshot(
+        val existed: Boolean,
+        val files: Map<String, String>
+    )
+
+    /** 备份里 9 张 Room 表解析后的内存形态：先把全部数据解析成功，再动现网 */
+    private data class RoomTables(
+        val sources: List<SourceData>,
+        val medias: List<MediaData>,
+        val videos: List<VideoData>,
+        val histories: List<PlayHistory>,
+        val favorites: List<Favorite>,
+        val playlists: List<Playlist>,
+        val playlistItems: List<PlaylistItem>,
+        val shuffles: List<MediaShuffleStateEntity>,
+        val metas: List<AppMeta>
+    )
+
+    private fun parseRoomTables(data: JSONObject): RoomTables {
+        val tables = data.getJSONObject("tables")
+        val required = listOf(
+            "source_data", "media_data", "video_data", "play_history", "favorite",
+            "playlist", "playlist_item", "media_shuffle_state", "app_meta"
+        )
+        val missing = required.filter { !tables.hasKey(it) }
+        require(missing.isEmpty()) { "missing tables: $missing" }
+        return RoomTables(
+            sources = JsonUtil.toList(tables.getString("source_data")),
+            medias = JsonUtil.toList<MediaData>(tables.getString("media_data"))
+                .onEach { it.refreshLibraryMetadata(preserveExistingKey = true) },
+            videos = JsonUtil.toList(tables.getString("video_data")),
+            histories = JsonUtil.toList(tables.getString("play_history")),
+            favorites = JsonUtil.toList(tables.getString("favorite")),
+            playlists = JsonUtil.toList(tables.getString("playlist")),
+            playlistItems = JsonUtil.toList(tables.getString("playlist_item")),
+            shuffles = JsonUtil.toList(tables.getString("media_shuffle_state")),
+            metas = JsonUtil.toList(tables.getString("app_meta"))
+        )
+    }
+
     /**
      * 新备份恢复：Room 快照按 FK 依赖序导入。
      *
-     * 这里用 [androidx.room3.RoomDatabase.clearAllTables] 而不是「关连接 + 删库」：
-     * Compose 的 NavHost 里其它页面（媒体库/我的）的 Flow 仍在订阅，关库后它们下一次查询
-     * 会直接抛 `Database is closed`；clearAllTables 不关连接，且会让 Room 通知这些 Flow 失效重查。
+     * 清表与写入放进**同一个事务**：中途失败整体回滚，不会留下空库或半截数据。
+     * 不用 [androidx.room3.RoomDatabase.clearAllTables] 是因为它自己开一个事务，无法和后续插入原子化；
+     * 也不关连接删库，因为 Compose 其它页面（媒体库/我的）的 Flow 仍在订阅，关库后下一次查询
+     * 会直接抛 `Database is closed`。
      */
-    private suspend fun restoreRoomTables(tables: JSONObject) {
-        val sources = JsonUtil.toList<SourceData>(tables.getString("source_data"))
-        val medias = JsonUtil.toList<MediaData>(tables.getString("media_data"))
-            .onEach { it.refreshLibraryMetadata(preserveExistingKey = true) }
-        val videos = JsonUtil.toList<VideoData>(tables.getString("video_data"))
-        val histories = JsonUtil.toList<PlayHistory>(tables.getString("play_history"))
-        val favorites = JsonUtil.toList<Favorite>(tables.getString("favorite"))
-        val playlists = JsonUtil.toList<Playlist>(tables.getString("playlist"))
-        val playlistItems = JsonUtil.toList<PlaylistItem>(tables.getString("playlist_item"))
-        val shuffles = JsonUtil.toList<MediaShuffleStateEntity>(tables.getString("media_shuffle_state"))
-        val metas = JsonUtil.toList<AppMeta>(tables.getString("app_meta"))
-        DatabaseManager.db.clearAllTables()
-        // FK 依赖序：source → media → video → playlist → item → history/favorite → shuffle → meta
+    private suspend fun restoreRoomTables(tables: RoomTables) {
         DatabaseManager.inTransaction {
-            DatabaseManager.sourceDataDao.insertAll(sources)
-            DatabaseManager.mediaDataDao.insertAll(medias)
-            DatabaseManager.videoDataDao.insertAll(videos)
-            DatabaseManager.playlistDao.insertAll(playlists)
-            DatabaseManager.playlistItemDao.insertAll(playlistItems)
-            DatabaseManager.playHistoryDao.insertAll(histories)
-            DatabaseManager.favoriteDao.insertAll(favorites)
-            DatabaseManager.shuffleStateDao.insertAll(shuffles)
-            DatabaseManager.appMetaDao.insertAll(metas)
+            // 先删子表再删父表，避免外键约束挡住清表
+            DatabaseManager.favoriteDao.deleteAll()
+            DatabaseManager.playHistoryDao.deleteAll()
+            DatabaseManager.shuffleStateDao.deleteAll()
+            DatabaseManager.playlistItemDao.deleteAll()
+            DatabaseManager.playlistDao.deleteAll()
+            DatabaseManager.appMetaDao.deleteAll()
+            DatabaseManager.videoDataDao.deleteAll()
+            DatabaseManager.mediaDataDao.deleteAll()
+            DatabaseManager.sourceDataDao.deleteAll()
+            // FK 依赖序：source → media → video → playlist → item → history/favorite → shuffle → meta
+            DatabaseManager.sourceDataDao.insertAll(tables.sources)
+            DatabaseManager.mediaDataDao.insertAll(tables.medias)
+            DatabaseManager.videoDataDao.insertAll(tables.videos)
+            DatabaseManager.playlistDao.insertAll(tables.playlists)
+            DatabaseManager.playlistItemDao.insertAll(tables.playlistItems)
+            DatabaseManager.playHistoryDao.insertAll(tables.histories)
+            DatabaseManager.favoriteDao.insertAll(tables.favorites)
+            DatabaseManager.shuffleStateDao.insertAll(tables.shuffles)
+            DatabaseManager.appMetaDao.insertAll(tables.metas)
         }
     }
 }

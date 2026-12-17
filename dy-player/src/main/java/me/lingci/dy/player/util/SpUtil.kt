@@ -386,9 +386,6 @@ open class SpUtil(context: Context) : SpBase(context) {
     // 实验室开关：封面选取是否显示隐藏目录与隐藏图片（仅影响封面选择器，默认关闭）
     var coverPickerShowHidden by SPManager.boolean(false)
 
-    // 历史页删除方式（左滑/长按）是否已提示过，避免每次进入都弹提示
-    var historyDeleteTipShown by SPManager.boolean(false)
-
     // 设为启动自动播放的媒体库 id（空字符串表示未设置；单选，仅保留一个）
     var autoPlayMediaId by SPManager.string("")
 

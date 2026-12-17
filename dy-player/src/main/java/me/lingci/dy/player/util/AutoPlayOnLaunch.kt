@@ -41,21 +41,37 @@ object AutoPlayOnLaunch {
     @Volatile
     private var triggered = false
 
+    /** [tryTrigger] 的结果，供快捷入口在无目标时提示用户。 */
+    enum class TriggerResult {
+        /** 已决定触发，异步加载列表并拉起播放页 */
+        TRIGGERED,
+        /** 本进程内已触发过且非强制调用 */
+        ALREADY_TRIGGERED,
+        /** 实验室「App启动自动播放」开关关闭（非强制调用） */
+        DISABLED,
+        /** 尚未设置自动播放目标（媒体库/播放列表） */
+        NO_TARGET
+    }
+
     /**
-     * 尝试触发启动自动播放。由当前首页入口在冷启动时调用一次。
+     * 尝试触发启动自动播放。由首页入口在冷启动时调用一次，
+     * 或由通知中心磁贴 / 桌面快捷方式以 [force] = true 单次触发。
      *
-     * @param context 上下文
-     * @param scope   协程作用域，用于异步加载视频列表
-     * @return true 表示已决定触发（开关开且有设置）；false 表示未触发
+     * @param force true 时忽略实验室开关与进程内已触发标记，仅本次生效，不修改任何设置项
      */
-    fun tryTrigger(context: Context, scope: CoroutineScope): Boolean {
-        if (triggered) return false
+    fun tryTrigger(
+        context: Context,
+        scope: CoroutineScope,
+        force: Boolean = false
+    ): TriggerResult {
+        if (!force && triggered) return TriggerResult.ALREADY_TRIGGERED
         val spUtil = SpUtil(context)
         val mediaId = spUtil.autoPlayMediaId
         val playlistId = spUtil.autoPlayPlaylistId
-        // 总开关关闭，或媒体库与播放列表均未设置，直接返回
-        if (!spUtil.autoPlayOnLaunch ||
-            (mediaId.isNullOrEmpty() && playlistId.isNullOrEmpty())) return false
+        if (mediaId.isNullOrEmpty() && playlistId.isNullOrEmpty()) {
+            return TriggerResult.NO_TARGET
+        }
+        if (!force && !spUtil.autoPlayOnLaunch) return TriggerResult.DISABLED
 
         // 标记已触发，无论后续是否成功，本进程内不再重复触发
         triggered = true
@@ -69,7 +85,7 @@ object AutoPlayOnLaunch {
                 triggerPlaylist(context, spUtil, playlistId)
             }
         }
-        return true
+        return TriggerResult.TRIGGERED
     }
 
     /**

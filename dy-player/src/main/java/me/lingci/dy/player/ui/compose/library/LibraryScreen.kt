@@ -28,6 +28,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
@@ -56,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -64,10 +67,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import me.lingci.dy.player.entity.MediaLibType
+import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.R
 import me.lingci.dy.player.ui.compose.model.MediaUiModel
 import me.lingci.dy.player.ui.compose.model.formatDuration
 import me.lingci.dy.player.ui.compose.model.mediaTypeLabelRes
+import me.lingci.dy.player.ui.compose.playlist.PlaylistPickerSheet
 import me.lingci.dy.player.ui.compose.components.AppIconButton
 import me.lingci.dy.player.ui.compose.components.EmptyState
 import me.lingci.dy.player.ui.compose.components.PosterTile
@@ -107,6 +112,8 @@ fun LibraryRoute(
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
+    // 「添加到播放列表」选中的分集：仅本地 UI 状态，ViewModel 不持有实体
+    var playlistVideos by remember { mutableStateOf<List<VideoData>?>(null) }
 
     // 每次回到前台都重读设置与权限：封面比例可能改了，权限也可能被撤销或刚从系统设置授权
     LaunchedEffect(lifecycleOwner, vm) {
@@ -145,6 +152,11 @@ fun LibraryRoute(
                     context,
                     context.getString(R.string.library_auto_play_cleared_done)
                 )
+                is LibraryEvent.AddToPlaylist -> playlistVideos = event.videos
+                LibraryEvent.NoVideosFound -> ToastUtil.showToast(
+                    context,
+                    context.getString(R.string.library_no_videos)
+                )
             }
         }
     }
@@ -174,9 +186,20 @@ fun LibraryRoute(
         onToggleSortOrder = vm::toggleSortOrder,
         onStartSelection = vm::startSelection,
         onToggleSelection = vm::toggleSelection,
+        onSelectAll = vm::selectAllVisible,
+        onInvertSelection = vm::invertSelection,
         onClearSelection = vm::clearSelection,
-        onDeleteSelected = vm::deleteSelected
+        onDeleteSelected = vm::deleteSelected,
+        onAddToPlaylist = vm::addToPlaylist,
+        onStorageFilterChange = vm::setStorageFilter
     )
+
+    playlistVideos?.let { videos ->
+        PlaylistPickerSheet(
+            videos = videos,
+            onDismiss = { playlistVideos = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -206,15 +229,21 @@ fun LibraryScreen(
     onToggleSortOrder: () -> Unit = {},
     onStartSelection: (String) -> Unit = {},
     onToggleSelection: (String) -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onInvertSelection: () -> Unit = {},
     onClearSelection: () -> Unit = {},
     /** 批量删除：成败由 ViewModel 记账，全部成功才退出选择模式 */
-    onDeleteSelected: (Collection<String>) -> Unit = {}
+    onDeleteSelected: (Collection<String>) -> Unit = {},
+    onAddToPlaylist: (MediaUiModel) -> Unit = {},
+    /** 选择来源筛选（null = 全部来源）；由「全部」胶囊长按弹层触发，当前来源胶囊点 × 也走这里 */
+    onStorageFilterChange: (String?) -> Unit = {}
 ) {
     val c = LocalDyLikeColors.current
     var menuMedia by remember { mutableStateOf<MediaUiModel?>(null) }
     // 顶栏菜单状态放在列表外：item 滚出屏幕会被回收，状态跟着丢
     var headerMenu by remember { mutableStateOf(false) }
     var confirmBatchDelete by remember { mutableStateOf(false) }
+    var sourcePickerOpen by remember { mutableStateOf(false) }
 
     // 选择模式优先吃掉系统返回：默认行为会直接离开首页，而选中集合是 ViewModel 里的状态，
     // 返回后再进来仍然带着勾选，看起来像「返回键没生效」
@@ -274,6 +303,27 @@ fun LibraryScreen(
                             color = c.textPrimary,
                             modifier = Modifier.weight(1f)
                         )
+                        val canSelect = state.media.isNotEmpty() && !state.deleting
+                        TextButton(
+                            enabled = canSelect,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            onClick = onSelectAll
+                        ) {
+                            Text(
+                                stringResource(R.string.action_select_all),
+                                color = if (canSelect) c.accent else c.textTertiary
+                            )
+                        }
+                        TextButton(
+                            enabled = canSelect,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            onClick = onInvertSelection
+                        ) {
+                            Text(
+                                stringResource(R.string.action_select_invert),
+                                color = if (canSelect) c.accent else c.textTertiary
+                            )
+                        }
                         TextButton(onClick = onClearSelection) {
                             Text(stringResource(R.string.action_cancel))
                         }
@@ -388,11 +438,36 @@ fun LibraryScreen(
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (state.storageFilter != null) {
+                            item(key = "storage_filter") {
+                                StatePill(
+                                    text = stringResource(
+                                        R.string.library_filter_source,
+                                        state.storageFilterTitle
+                                    ),
+                                    selected = true,
+                                    trailingIcon = Icons.Default.Close,
+                                    trailingIconDesc = stringResource(R.string.library_filter_source_clear),
+                                    onClick = { onStorageFilterChange(null) }
+                                )
+                            }
+                        }
                         items(filters, key = { it?.name ?: "all" }) { type ->
                             val label = stringResource(
                                 type?.let { mediaTypeLabelRes(it) } ?: R.string.library_filter_all
                             )
-                            StatePill(label, state.filter == type) { onTypeChange(type) }
+                            StatePill(
+                                text = label,
+                                selected = state.filter == type,
+                                // 类型里的「全部」同时承担来源选择入口：长按弹出来源列表，
+                                // 选中后就在当前媒体库页内过滤，不再跳到独立的按源页面。
+                                onLongClick = if (type == null) {
+                                    { sourcePickerOpen = true }
+                                } else {
+                                    null
+                                },
+                                onClick = { onTypeChange(type) }
+                            )
                         }
                     }
                 }
@@ -495,7 +570,11 @@ fun LibraryScreen(
                             } else {
                                 R.string.library_auto_play_set
                             }
-                        ) to { menuMedia = null; onToggleAutoPlay(target) }
+                        ) to { menuMedia = null; onToggleAutoPlay(target) },
+                        stringResource(R.string.hint_add_to_playlist) to {
+                            menuMedia = null
+                            onAddToPlaylist(target)
+                        }
                     ).forEach { (label, action) ->
                         Row(
                             Modifier.fillMaxWidth().clickable(onClick = action)
@@ -544,6 +623,92 @@ fun LibraryScreen(
                         Text(stringResource(R.string.action_cancel))
                     }
                 }
+            )
+        }
+    }
+
+    if (sourcePickerOpen) {
+        StorageSourcePickerSheet(
+            options = state.storageOptions,
+            selectedId = state.storageFilter,
+            onSelect = onStorageFilterChange,
+            onDismiss = { sourcePickerOpen = false }
+        )
+    }
+}
+
+/** 长按「全部」弹出的来源选择：全部来源 + 本地存储 + 各 WebDAV/SMB 源。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StorageSourcePickerSheet(
+    options: List<StorageFilterOption>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalDyLikeColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = c.surface
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)
+        ) {
+            Text(
+                stringResource(R.string.library_source_picker_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = c.textPrimary
+            )
+            Spacer(Modifier.height(12.dp))
+            SourcePickRow(
+                title = stringResource(R.string.library_source_picker_all),
+                selected = selectedId == null,
+                onClick = {
+                    onSelect(null)
+                    onDismiss()
+                }
+            )
+            options.forEach { option ->
+                SourcePickRow(
+                    title = option.title,
+                    selected = selectedId == option.id,
+                    onClick = {
+                        onSelect(option.id)
+                        onDismiss()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourcePickRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val c = LocalDyLikeColors.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) c.accent else c.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = null,
+                tint = c.accent,
+                modifier = Modifier.size(20.dp)
             )
         }
     }

@@ -65,7 +65,8 @@ import me.lingci.dy.player.ui.compose.theme.DyLikeTheme
 import me.lingci.dy.player.ui.compose.theme.ThemeMode
 import me.lingci.dy.player.ui.compose.media_add.MediaLinkAddSheet
 import me.lingci.dy.player.ui.compose.media_add.MediaManagerSheet
-import me.lingci.dy.player.ui.main.checkAppUpdateOnLaunch
+import me.lingci.dy.player.util.checkAppUpdateOnLaunch
+import me.lingci.dy.player.util.AppShortcuts
 import me.lingci.dy.player.util.AutoPlayOnLaunch
 import kotlinx.coroutines.launch
 
@@ -78,6 +79,12 @@ class MainComposeActivity : FragmentActivity() {
     private val updateLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {}
+
+    /** 快捷方式请求打开的路由（如播放历史），由 ComposeApp 消费后清空 */
+    private var pendingRoute by mutableStateOf<String?>(null)
+
+    /** 快捷方式请求的单次自动播放，冷启动时在 onCreate 里消费 */
+    private var pendingAutoPlayOnce = false
 
     // 固定字体缩放：避免系统放大字体时撑破固定尺寸的工具栏与胶囊控件。
     override fun attachBaseContext(newBase: Context) {
@@ -99,6 +106,8 @@ class MainComposeActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 快捷方式 action 只消费一次：重建时只清理 action，不重复触发
+        if (savedInstanceState == null) consumeShortcutIntent(intent) else clearShortcutAction(intent)
         // 先注册：导航栈可回退时由 NavHost 的 BackHandler 优先处理，
         // 只有回到首页根路由时才会落到这里，沿用旧首页「返回到桌面」的行为。
         initBackPressed()
@@ -235,6 +244,8 @@ class MainComposeActivity : FragmentActivity() {
                         showDeleteConfirm = true
                     },
                     onTogglePin = { media -> mediaVm.togglePin(media.id) },
+                    pendingRoute = pendingRoute,
+                    onPendingRouteHandled = { pendingRoute = null },
                     firstScanPending = firstScanPending,
                     onFirstScanHandled = mediaVm::consumeFirstScan
                 )
@@ -282,8 +293,66 @@ class MainComposeActivity : FragmentActivity() {
         if (savedInstanceState == null) {
             lifecycleScope.launch {
                 if (!PlayerApp.awaitMigrationNeeded()) {
-                    AutoPlayOnLaunch.tryTrigger(this@MainComposeActivity, lifecycleScope)
+                    if (pendingAutoPlayOnce) {
+                        pendingAutoPlayOnce = false
+                        triggerAutoPlayOnce()
+                    } else {
+                        AutoPlayOnLaunch.tryTrigger(this@MainComposeActivity, lifecycleScope)
+                    }
                 }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        when (intent.action) {
+            AppShortcuts.ACTION_AUTO_PLAY -> {
+                intent.action = null
+                triggerAutoPlayOnce()
+            }
+
+            AppShortcuts.ACTION_HISTORY -> {
+                intent.action = null
+                pendingRoute = Dest.History
+            }
+        }
+    }
+
+    /** 冷启动时解析快捷方式 action，解析后立刻清掉 action，避免后续重建重复触发 */
+    private fun consumeShortcutIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            AppShortcuts.ACTION_AUTO_PLAY -> {
+                intent.action = null
+                pendingAutoPlayOnce = true
+            }
+
+            AppShortcuts.ACTION_HISTORY -> {
+                intent.action = null
+                pendingRoute = Dest.History
+            }
+        }
+    }
+
+    private fun clearShortcutAction(intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action == AppShortcuts.ACTION_AUTO_PLAY || action == AppShortcuts.ACTION_HISTORY) {
+            intent.action = null
+        }
+    }
+
+    /**
+     * 快捷入口的单次自动播放：忽略「App启动自动播放」开关和进程内已触发标记，
+     * 也不写回任何设置；没有设置目标时提示用户先去媒体库/播放列表设置。
+     */
+    private fun triggerAutoPlayOnce() {
+        lifecycleScope.launch {
+            if (PlayerApp.awaitMigrationNeeded()) return@launch
+            val result = AutoPlayOnLaunch.tryTrigger(this@MainComposeActivity, lifecycleScope, force = true)
+            if (result == AutoPlayOnLaunch.TriggerResult.NO_TARGET) {
+                ToastUtil.showToast(this@MainComposeActivity, R.string.hint_auto_play_no_target)
             }
         }
     }
@@ -412,6 +481,8 @@ private fun ComposeApp(
     onEditMedia: (MediaUiModel) -> Unit,
     onDeleteMedia: (MediaUiModel) -> Unit,
     onTogglePin: (MediaUiModel) -> Unit,
+    pendingRoute: String?,
+    onPendingRouteHandled: () -> Unit,
     firstScanPending: Boolean,
     storageAccess: Boolean,
     onFirstScanHandled: () -> Unit
@@ -438,6 +509,15 @@ private fun ComposeApp(
     // 重建只有真正的进程/Activity 重建，因此不会因为旋转屏幕重复弹迁移页。
     LaunchedEffect(nav) {
         if (PlayerApp.awaitMigrationNeeded()) nav.navigate(Dest.Migration)
+    }
+
+    // 快捷方式跳转（如播放历史）：等导航树就绪后跳转；旧数据未迁移时由迁移页接管，不叠加跳转
+    LaunchedEffect(pendingRoute, nav) {
+        val route = pendingRoute ?: return@LaunchedEffect
+        onPendingRouteHandled()
+        if (!PlayerApp.awaitMigrationNeeded()) {
+            nav.navigate(route) { launchSingleTop = true }
+        }
     }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

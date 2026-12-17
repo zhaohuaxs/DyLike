@@ -1,6 +1,5 @@
-package me.lingci.dy.player.ui.media
+package me.lingci.dy.player.data.media
 
-import android.app.Activity
 import kotlinx.coroutines.flow.first
 import me.lingci.dy.player.entity.CoverType
 import me.lingci.dy.player.entity.MediaData
@@ -156,10 +155,6 @@ object MediaHelper {
             DatabaseManager.videoDataDao.deleteByMedia(media.id)
             DatabaseManager.videoDataDao.insertAll(videos)
         }
-    }
-
-    fun startDetail(activity: Activity, mediaData: MediaData, showDialog: Boolean = false) {
-
     }
 
 }

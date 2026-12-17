@@ -10,7 +10,9 @@
     <string name="title_short_video">短视频播放</string>
 
     <string name="source_detail_unconfigured">未配置</string>
-    <string name="source_status_available">可用</string>
+    <string name="source_status_checking">检测中</string>
+    <string name="source_status_online">在线</string>
+    <string name="source_status_offline">离线</string>
     <string name="stream_url_label">播放地址</string>
     <string name="stream_headers_label">请求头（可选，每行 key: value）</string>
     <string name="action_play">播放</string>
@@ -304,9 +306,7 @@
     <string name="cd_play">播放</string>
     <string name="cd_continue_play">继续播放</string>
     <string name="cd_more_actions">更多操作</string>
-    <string name="cd_play_episode">播放第 %1$d 集</string>
-    <string name="cd_episode_desc">第 %1$d 集，%2$s</string>
-    <string name="cd_episode_last_played">第 %1$d 集，%2$s，上次播放</string>
+    <string name="cd_episode_dm_bound">已绑定 %1$d 个弹幕</string>
 
     <!-- 媒体库详情 -->
     <string name="detail_load_failed">媒体库加载失败</string>
@@ -481,6 +481,7 @@
     <string name="browser_error_body">请检查资源库配置与网络连接</string>
     <string name="browser_source_unsupported">资源库不受支持</string>
     <string name="browser_connect_failed">资源库连接失败</string>
+    <string name="browser_list_failed">目录读取失败</string>
 
     <!-- 喜欢页 -->
     <string name="title_likes">我的喜欢</string>
@@ -519,6 +520,13 @@
     <string name="library_season_count">%1$d 季</string>
     <!-- 媒体库批量选择 -->
     <string name="library_selection_count">已选 %1$d 项</string>
+    <string name="action_select_all">全选</string>
+    <string name="action_select_invert">反选</string>
+    <string name="library_filter_source">来源：%1$s</string>
+    <string name="library_filter_source_clear">取消来源筛选</string>
+    <string name="library_source_picker_title">选择来源</string>
+    <string name="library_source_picker_all">全部来源</string>
+    <string name="library_no_videos">该媒体库没有视频</string>
     <string name="library_delete_selected_confirm">确定删除选中的 %1$d 个媒体库？其全部分集记录、播放历史、收藏、播放列表中的相关项及随机播放状态会一并清理。</string>
     <string name="library_delete_selected_done">已删除 %1$d 个媒体库</string>
     <string name="library_delete_selected_partial">已删除 %1$d 个，%2$d 个部分删除，%3$d 个删除失败；未完成项已保留选中</string>
@@ -647,5 +655,13 @@
     <string name="icon_changed">图标已切换，桌面生效可能延迟几秒</string>
     <string name="icon_failed">图标切换失败，请检查启动器别名状态</string>
     <string name="icon_note">切换只影响桌面入口，不会重启应用；部分启动器需要几秒才会刷新图标。</string>
+
+    <!-- 快捷入口：通知中心磁贴 / 桌面长按快捷方式 -->
+    <string name="tile_auto_play_label">自动播放</string>
+    <string name="shortcut_auto_play_short">自动播放</string>
+    <string name="shortcut_auto_play_long">立即自动播放</string>
+    <string name="shortcut_history_short">播放历史</string>
+    <string name="shortcut_history_long">打开播放历史</string>
+    <string name="hint_auto_play_no_target">请先在媒体库或播放列表中设置自动播放目标</string>
 
 </resources>

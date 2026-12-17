@@ -79,4 +79,8 @@ interface VideoDataDao {
     /** 更新剧集归属（孤儿视频归并到媒体时使用） */
     @Query("UPDATE video_data SET media_id = :mediaId WHERE id = :videoId")
     suspend fun updateMediaId(videoId: String, mediaId: String)
+
+    /** 备份恢复用：清空整表（需在调用方事务内执行） */
+    @Query("DELETE FROM video_data")
+    suspend fun deleteAll()
 }

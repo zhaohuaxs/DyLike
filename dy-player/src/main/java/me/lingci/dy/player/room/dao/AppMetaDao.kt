@@ -24,4 +24,8 @@ interface AppMetaDao {
 
     @Query("SELECT * FROM app_meta")
     suspend fun list(): List<AppMeta>
+
+    /** 备份恢复用：清空整表（需在调用方事务内执行） */
+    @Query("DELETE FROM app_meta")
+    suspend fun deleteAll()
 }

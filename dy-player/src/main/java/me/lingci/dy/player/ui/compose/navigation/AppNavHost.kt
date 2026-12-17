@@ -141,27 +141,12 @@ fun AppNavHost(
         }
     ) {
         composable(Dest.Library) {
-            val settingsVm = settingsViewModel()
-            val settingsState by settingsVm.state.collectAsStateWithLifecycle()
-            val openMedia: (String) -> Unit = { mediaId ->
-                navController.navigate(
-                    "${Dest.Detail}/${Uri.encode(mediaId)}?directPlay=${!settingsState.library.videoDetailMode}"
-                )
-            }
-            LibraryRoute(
+            LibraryDestination(
+                navController = navController,
                 storageAccess = storageAccess,
-                onOpen = openMedia,
-                onResume = openMedia,
-                onHistory = { navController.navigate(Dest.History) },
-                onLikes = { navController.navigate(Dest.Likes) },
-                onLists = { navController.navigate(Dest.Playlists) },
-                onBrowser = {
-                    navController.navigate("${Dest.Browser}/${LibraryCompat.builtinLocalId()}")
-                },
                 onAddLocalMedia = onAddLocalMedia,
                 onAddOnlineMedia = onAddOnlineMedia,
                 onImportOnlineMedia = onImportOnlineMedia,
-                onScanMedia = { navController.navigate(Dest.Scan) },
                 onEditMedia = onEditMedia,
                 onDeleteMedia = onDeleteMedia,
                 onTogglePin = onTogglePin
@@ -394,6 +379,50 @@ private fun Placeholder(label: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(label, style = MaterialTheme.typography.headlineSmall)
     }
+}
+
+/**
+ * 媒体库首页目的地。
+ *
+ * 来源筛选完全在页面内维护（长按「全部」胶囊选择），不再拆出带 storageId 的独立路由：
+ * 独立路由压在资源库标签栈上会污染底部导航的多返回栈状态。
+ */
+@Composable
+private fun LibraryDestination(
+    navController: NavHostController,
+    storageAccess: Boolean,
+    onAddLocalMedia: () -> Unit,
+    onAddOnlineMedia: () -> Unit,
+    onImportOnlineMedia: () -> Unit,
+    onEditMedia: (MediaUiModel) -> Unit,
+    onDeleteMedia: (MediaUiModel) -> Unit,
+    onTogglePin: (MediaUiModel) -> Unit
+) {
+    val settingsVm = settingsViewModel()
+    val settingsState by settingsVm.state.collectAsStateWithLifecycle()
+    val openMedia: (String) -> Unit = { mediaId ->
+        navController.navigate(
+            "${Dest.Detail}/${Uri.encode(mediaId)}?directPlay=${!settingsState.library.videoDetailMode}"
+        )
+    }
+    LibraryRoute(
+        storageAccess = storageAccess,
+        onOpen = openMedia,
+        onResume = openMedia,
+        onHistory = { navController.navigate(Dest.History) },
+        onLikes = { navController.navigate(Dest.Likes) },
+        onLists = { navController.navigate(Dest.Playlists) },
+        onBrowser = {
+            navController.navigate("${Dest.Browser}/${LibraryCompat.builtinLocalId()}")
+        },
+        onAddLocalMedia = onAddLocalMedia,
+        onAddOnlineMedia = onAddOnlineMedia,
+        onImportOnlineMedia = onImportOnlineMedia,
+        onScanMedia = { navController.navigate(Dest.Scan) },
+        onEditMedia = onEditMedia,
+        onDeleteMedia = onDeleteMedia,
+        onTogglePin = onTogglePin
+    )
 }
 /**
  * 起播统一入口。

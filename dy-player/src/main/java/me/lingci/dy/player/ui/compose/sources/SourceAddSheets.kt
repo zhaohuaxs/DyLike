@@ -166,8 +166,7 @@ private fun SheetActionRow(
 /**
  * 新增 WebDAV / SMB 资源库的表单。
  *
- * 所有校验与字段默认值都对齐旧版 [me.lingci.dy.player.ui.source.WebdavManagerDialog] /
- * [me.lingci.dy.player.ui.source.SmbManagerDialog]，避免迁移后行为漂移：
+ * 字段校验与默认值与原 View 版资源库表单保持一致：
  * 名称留空用默认名；SMB 空用户名/密码保持空，WebDAV 空凭据使用 guest；
  * WebDAV 只收 http(s) 地址，SMB 只校验非空。
  */

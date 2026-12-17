@@ -55,4 +55,8 @@ interface PlaylistDao {
 
     @Query("UPDATE playlist SET play_mode = :playMode, updated_at = :now WHERE id = :id")
     suspend fun updatePlayMode(id: String, playMode: Int, now: Long)
+
+    /** 备份恢复用：清空整表（需在调用方事务内执行） */
+    @Query("DELETE FROM playlist")
+    suspend fun deleteAll()
 }
