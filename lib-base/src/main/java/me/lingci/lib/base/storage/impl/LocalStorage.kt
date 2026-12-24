@@ -108,6 +108,11 @@ class LocalStorage(
         targetPath: String,
         progressCallback: (Float) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
+        val sourceFile = File(sourcePath)
+        val targetFile = File(targetPath)
+        if (!sourceFile.exists() || targetFile.exists()) return@withContext false
+        // 同卷优先原子 rename（GB 级视频无需复制）；跨卷 renameTo 失败再回退复制 + 删除
+        if (sourceFile.renameTo(targetFile)) return@withContext true
         // 先复制再删除实现移动
         val copySuccess = copy(sourcePath, targetPath, progressCallback)
         if (copySuccess) {

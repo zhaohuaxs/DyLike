@@ -49,6 +49,21 @@ interface FavoriteDao {
     @Query("SELECT video_id FROM favorite")
     suspend fun listVideoIds(): List<String>
 
+    /** 全部收藏对应的视频 URL（浏览页「仅喜欢」筛选与心形状态用） */
+    @Query("SELECT v.video_url FROM favorite f INNER JOIN video_data v ON v.id = f.video_id")
+    fun observeFavoriteUrls(): Flow<List<String>>
+
+    @Query("SELECT v.video_url FROM favorite f INNER JOIN video_data v ON v.id = f.video_id")
+    suspend fun listFavoriteUrls(): List<String>
+
+    /** 视频改名/移动换主键后迁移收藏行（调用方需先清理 newVideoId 冲突行） */
+    @Query("UPDATE favorite SET video_id = :newVideoId WHERE video_id = :oldVideoId")
+    suspend fun updateVideoId(oldVideoId: String, newVideoId: String)
+
+    /** 视频移出媒体库后同步收藏的 media_id（避免旧媒体库删除时级联误删收藏） */
+    @Query("UPDATE favorite SET media_id = :mediaId WHERE video_id = :videoId")
+    suspend fun updateMediaId(videoId: String, mediaId: String?)
+
     /** 收藏列表联查视频实体（按收藏时间倒序），替代 SP likeJson 读取 */
     @Query("""
         SELECT v.* FROM video_data v

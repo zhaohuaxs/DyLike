@@ -163,6 +163,10 @@ interface PlayHistoryDao {
     @Query("DELETE FROM play_history WHERE video_id = :videoId")
     suspend fun deleteByVideoId(videoId: String)
 
+    /** 视频改名/移动换主键后迁移播放历史（调用方需先清理 newVideoId 冲突行） */
+    @Query("UPDATE play_history SET video_id = :newVideoId WHERE video_id = :oldVideoId")
+    suspend fun updateVideoId(oldVideoId: String, newVideoId: String)
+
     /** 清空全部播放历史（历史详情页「清除全部」） */
     @Query("DELETE FROM play_history")
     suspend fun deleteAll()

@@ -44,6 +44,21 @@ interface VideoDataDao {
     @Query("SELECT * FROM video_data WHERE id = :id")
     suspend fun getById(id: String): VideoData?
 
+    /** 按完整播放地址定位视频行：改名/移动/喜欢时用于复用已有记录而非按 URL 重新造 id */
+    @Query("SELECT * FROM video_data WHERE video_url = :url LIMIT 1")
+    suspend fun getByUrl(url: String): VideoData?
+
+    @Query("SELECT * FROM video_data WHERE video_url IN (:urls)")
+    suspend fun listByUrls(urls: List<String>): List<VideoData>
+
+    /** 文件改名/移动后刷新地址、名称与所在目录名（保留原主键与 media_id） */
+    @Query("UPDATE video_data SET name = :name, video_url = :videoUrl, parent_path = :parentPath WHERE id = :id")
+    suspend fun updateNameAndUrl(id: String, name: String, videoUrl: String, parentPath: String)
+
+    /** 文件改名/移动后迁移归属媒体（例如移出媒体库时改挂虚拟宿主） */
+    @Query("UPDATE video_data SET media_id = :mediaId WHERE id = :id")
+    suspend fun updateMediaIdByPk(id: String, mediaId: String)
+
     /** 全表快照（备份导出用） */
     @Query("SELECT * FROM video_data")
     suspend fun list(): List<VideoData>

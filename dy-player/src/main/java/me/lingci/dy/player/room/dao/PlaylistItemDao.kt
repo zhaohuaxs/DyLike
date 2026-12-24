@@ -65,6 +65,14 @@ interface PlaylistItemDao {
     @Query("DELETE FROM playlist_item WHERE playlist_id = :playlistId AND video_id = :videoId")
     suspend fun deleteByPlaylistAndVideo(playlistId: String, videoId: String)
 
+    /** 视频文件被删除后清理全部播放列表里指向它的条目，避免片单仍能点到已删文件 */
+    @Query("DELETE FROM playlist_item WHERE video_id = :videoId")
+    suspend fun deleteByVideoId(videoId: String)
+
+    /** 视频改名/移动换主键后迁移播放列表条目 */
+    @Query("UPDATE playlist_item SET video_id = :newVideoId WHERE video_id = :oldVideoId")
+    suspend fun updateVideoId(oldVideoId: String, newVideoId: String)
+
     /** 备份恢复用：清空整表（需在调用方事务内执行） */
     @Query("DELETE FROM playlist_item")
     suspend fun deleteAll()

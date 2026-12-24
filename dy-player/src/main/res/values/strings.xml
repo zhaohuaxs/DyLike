@@ -482,6 +482,43 @@
     <string name="browser_source_unsupported">资源库不受支持</string>
     <string name="browser_connect_failed">资源库连接失败</string>
     <string name="browser_list_failed">目录读取失败</string>
+    <string name="browser_only_liked">仅喜欢</string>
+    <string name="browser_only_liked_clear">取消筛选</string>
+    <string name="browser_liked_empty_title">还没有喜欢的视频</string>
+    <string name="browser_liked_empty_body">在当前目录中点击心形即可添加到喜欢</string>
+    <string name="browser_like_added">已添加到喜欢</string>
+    <string name="browser_like_removed">已取消喜欢</string>
+    <string name="browser_like_batch_done">已添加 %1$d 个到喜欢</string>
+    <string name="browser_like_batch_all_existing">所选视频已在喜欢中</string>
+    <string name="browser_like_batch_result">已添加 %1$d 个，%2$d 个已存在，%3$d 个失败</string>
+    <string name="browser_cd_like">添加到喜欢</string>
+    <string name="browser_cd_unlike">取消喜欢</string>
+    <string name="browser_selection_title">已选 %1$d 项</string>
+    <string name="browser_action_add_to_like">添加到喜欢</string>
+    <string name="browser_action_rename">修改文件名</string>
+    <string name="browser_action_move">移动到</string>
+    <string name="browser_operation_running">正在处理…</string>
+    <string name="browser_rename_title">批量重命名（共 %1$d 项）</string>
+    <string name="browser_rename_hint" formatted="false">提示：\n使用 %d 代表序号 (1,2,3)\n使用 %02d 代表补零序号 (01,02,03)\n使用 %03d 代表三位补零 (001,002)\n若不包含占位符，将自动在名称后追加序号。\n（将自动保留原文件后缀）</string>
+    <string name="browser_rename_placeholder" formatted="false">例如：视频_%d</string>
+    <string name="browser_rename_error_blank">请输入文件名模板</string>
+    <string name="browser_rename_error_illegal">名称包含非法字符（/ \ : * ? &quot; &lt; &gt; |）或首尾空格/点</string>
+    <string name="browser_rename_error_duplicate">生成的文件名有重复，请调整模板</string>
+    <string name="browser_rename_error_exists">目标文件名已存在，请调整模板</string>
+    <string name="browser_rename_done">已重命名 %1$d 个文件</string>
+    <string name="browser_rename_partial">已重命名 %1$d 个，%2$d 个失败</string>
+    <string name="browser_rename_failed">重命名失败</string>
+    <string name="browser_delete_done">已删除 %1$d 个文件</string>
+    <string name="browser_delete_partial">已删除 %1$d 个，%2$d 个失败</string>
+    <string name="browser_delete_selected_confirm">确定删除选中的 %1$d 个视频文件？删除后无法恢复，并会同步清理收藏、历史与播放列表。</string>
+    <string name="browser_move_title">移动到</string>
+    <string name="browser_move_parent">上一级</string>
+    <string name="browser_move_empty">此目录下没有子文件夹</string>
+    <string name="browser_move_here">移动到这里</string>
+    <string name="browser_move_same_dir">不能移动到当前目录</string>
+    <string name="browser_move_done">已移动 %1$d 个文件</string>
+    <string name="browser_move_partial">已移动 %1$d 个，%2$d 个失败</string>
+    <string name="browser_db_sync_failed">文件已处理，但 %1$d 项数据库同步失败</string>
 
     <!-- 喜欢页 -->
     <string name="title_likes">我的喜欢</string>

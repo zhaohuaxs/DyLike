@@ -166,6 +166,10 @@ interface MediaDataDao {
     @Query("UPDATE media_data SET play_last = :playLast, last_played_at = :lastPlayedAt WHERE id = :id")
     suspend fun updatePlayLast(id: String, playLast: String, lastPlayedAt: Long)
 
+    /** 文件改名/移动后同步媒体库「上次播放」记录的视频地址 */
+    @Query("UPDATE media_data SET play_last = :newUrl WHERE play_last = :oldUrl")
+    suspend fun updatePlayLastByUrl(oldUrl: String, newUrl: String)
+
     /** 备份恢复用：清空整表（需在调用方事务内执行，避免留下空库窗口） */
     @Query("DELETE FROM media_data")
     suspend fun deleteAll()

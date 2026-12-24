@@ -1,9 +1,11 @@
 package me.lingci.dy.player.ui.compose.browser
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,31 +19,43 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,9 +85,11 @@ import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.ui.compose.components.AppIconButton
 import me.lingci.dy.player.ui.compose.components.EmptyState
 import me.lingci.dy.player.ui.compose.components.MetaChip
+import me.lingci.dy.player.ui.compose.components.PrimaryButton
 import me.lingci.dy.player.ui.compose.components.SearchField
 import me.lingci.dy.player.ui.compose.components.SortBar
 import me.lingci.dy.player.ui.compose.components.SortOption
+import me.lingci.dy.player.ui.compose.components.StatePill
 import me.lingci.dy.player.ui.compose.components.rememberStoragePermissionRequest
 import me.lingci.dy.player.ui.compose.model.formatFileSize
 import me.lingci.dy.player.ui.compose.playlist.PlaylistPickerSheet
@@ -132,6 +148,12 @@ fun BrowserScreen(
         viewModel.open(rootSource, force = true)
     }
     val lifecycleOwner = LocalLifecycleOwner.current
+    // 设置页可能改了全局长/短视频模式：回到前台重读偏好，右侧按钮才能切换为喜欢 / 播放列表
+    LaunchedEffect(lifecycleOwner, viewModel) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.reloadPrefs()
+        }
+    }
     LaunchedEffect(lifecycleOwner, isLocal, rootSource) {
         if (!isLocal) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -139,6 +161,18 @@ fun BrowserScreen(
                 PermissionUtil.hasStorageAccess(context)
             ) {
                 viewModel.open(rootSource, force = true)
+            }
+        }
+    }
+    // 一次性事件：提示文案 + 把选中文件交给播放列表弹层
+    LaunchedEffect(viewModel, context) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is BrowserEvent.Message -> ToastUtil.showToast(
+                    context,
+                    context.getString(event.textRes, *event.args.toTypedArray())
+                )
+                is BrowserEvent.AddToPlaylist -> playlistVideos = event.videos
             }
         }
     }
@@ -150,15 +184,35 @@ fun BrowserScreen(
     }
 
     BackHandler {
-        if (!viewModel.navigateUp()) onBack()
+        when {
+            state.movePicker != null -> viewModel.cancelMovePicker()
+            state.selectionMode -> viewModel.clearSelection()
+            !viewModel.navigateUp() -> onBack()
+        }
     }
 
-    // 排序 / 搜索都是纯函数派生：原始列表只保留一次 IO 结果，换排序不重新读盘
-    val displayFiles = remember(state.files, searchQuery, prefs.sortKey, prefs.sortAscending) {
-        val matched = state.files.filter { item ->
-            searchQuery.isBlank() || item.name.contains(searchQuery, ignoreCase = true)
+    // 排序 / 搜索 / 仅喜欢筛选都是纯函数派生：原始列表只保留一次 IO 结果，换排序不重新读盘
+    val displayFiles = remember(
+        state.files,
+        searchQuery,
+        prefs.sortKey,
+        prefs.sortAscending,
+        state.onlyLiked,
+        state.likedPaths,
+        state.selectionMode
+    ) {
+        // 选择模式展示当前目录全部文件：避免操作到因搜索/仅喜欢筛选而不可见的选中项
+        if (state.selectionMode) {
+            sortFiles(state.files, prefs.sortKey, prefs.sortAscending)
+        } else {
+            val matched = state.files.filter { item ->
+                if (state.onlyLiked && (!item.isFile || item.path !in state.likedPaths)) {
+                    return@filter false
+                }
+                searchQuery.isBlank() || item.name.contains(searchQuery, ignoreCase = true)
+            }
+            sortFiles(matched, prefs.sortKey, prefs.sortAscending)
         }
-        sortFiles(matched, prefs.sortKey, prefs.sortAscending)
     }
 
     BrowserContent(
@@ -168,17 +222,27 @@ fun BrowserScreen(
         activeVolume = activeVolume,
         breadcrumbs = state.breadcrumbs,
         files = displayFiles,
+        hasAnyEntries = state.files.isNotEmpty(),
         query = searchQuery,
         // 连接阶段也算「加载中」：否则首帧 files 为空会先闪一下「没有文件」空态
         isLoading = state.loading || state.phase == BrowserPhase.Loading,
         error = state.error,
         sortKey = prefs.sortKey,
         sortAscending = prefs.sortAscending,
+        longVideoMode = prefs.longVideoMode,
+        selectionMode = state.selectionMode,
+        selectedPaths = state.selectedPaths,
+        likedPaths = state.likedPaths,
+        onlyLiked = state.onlyLiked,
+        busy = state.busy,
+        movePicker = state.movePicker,
+        currentPath = state.currentPath,
         onBack = onBack,
         onSelectVolume = { volume ->
             // 换卷即换根：清掉搜索词，连接与列表由 open() 在新 rootSource 上整体重置
             volumeId = volume.id
             searchQuery = ""
+            viewModel.clearSelection()
         },
         onRequestPermission = requestStoragePermission,
         onRetry = viewModel::retryDir,
@@ -186,6 +250,7 @@ fun BrowserScreen(
         onQueryChange = { searchQuery = it },
         onSortKey = viewModel::setSortKey,
         onToggleSortOrder = viewModel::toggleSortAscending,
+        onToggleOnlyLiked = viewModel::toggleOnlyLiked,
         onOpenFile = { item ->
             if (item.isFile) {
                 viewModel.buildPlayList(displayFiles, item)?.let { (list, position) ->
@@ -222,6 +287,22 @@ fun BrowserScreen(
                 }
             }
         },
+        onAddFileToPlaylist = { file -> viewModel.addFilesToPlaylist(listOf(file)) },
+        onToggleFavorite = viewModel::toggleFavorite,
+        onStartSelection = { file -> viewModel.startSelection(file.path) },
+        onToggleSelection = { file -> viewModel.toggleSelection(file.path) },
+        onClearSelection = viewModel::clearSelection,
+        onSelectAll = viewModel::selectAll,
+        onInvertSelection = viewModel::invertSelection,
+        onAddSelectedToFavorites = viewModel::addSelectedToFavorites,
+        onAddSelectedToPlaylist = viewModel::addSelectedToPlaylist,
+        onRenameSelected = viewModel::renameSelected,
+        onDeleteSelected = viewModel::deleteSelected,
+        onOpenMovePicker = viewModel::openMovePicker,
+        onMoveEnter = viewModel::enterMoveFolder,
+        onMoveUp = viewModel::movePickerUp,
+        onMoveConfirm = viewModel::confirmMoveSelected,
+        onMoveDismiss = viewModel::cancelMovePicker,
         showHidden = prefs.showHidden,
         onShowHidden = viewModel::setShowHidden
     )
@@ -246,11 +327,20 @@ private fun BrowserContent(
     activeVolume: StorageVolume?,
     breadcrumbs: List<FileEntity>,
     files: List<FileEntity>,
+    hasAnyEntries: Boolean = true,
     query: String,
     isLoading: Boolean,
     error: BrowserError?,
     sortKey: FileSortKey,
     sortAscending: Boolean,
+    longVideoMode: Boolean = true,
+    selectionMode: Boolean = false,
+    selectedPaths: Set<String> = emptySet(),
+    likedPaths: Set<String> = emptySet(),
+    onlyLiked: Boolean = false,
+    busy: Boolean = false,
+    movePicker: MovePickerState? = null,
+    currentPath: String = "/",
     onBack: () -> Unit,
     onSelectVolume: (StorageVolume) -> Unit,
     onRequestPermission: () -> Unit,
@@ -259,9 +349,26 @@ private fun BrowserContent(
     onQueryChange: (String) -> Unit,
     onSortKey: (FileSortKey) -> Unit,
     onToggleSortOrder: () -> Unit,
+    onToggleOnlyLiked: () -> Unit = {},
     onOpenFile: (FileEntity) -> Unit,
     onAddToLibrary: (FileEntity) -> Unit,
     onAddToPlaylist: (FileEntity) -> Unit,
+    onAddFileToPlaylist: (FileEntity) -> Unit = {},
+    onToggleFavorite: (FileEntity) -> Unit = {},
+    onStartSelection: (FileEntity) -> Unit = {},
+    onToggleSelection: (FileEntity) -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onInvertSelection: () -> Unit = {},
+    onAddSelectedToFavorites: () -> Unit = {},
+    onAddSelectedToPlaylist: () -> Unit = {},
+    onRenameSelected: (List<String>, String) -> Unit = { _, _ -> },
+    onDeleteSelected: () -> Unit = {},
+    onOpenMovePicker: () -> Unit = {},
+    onMoveEnter: (FileEntity) -> Unit = {},
+    onMoveUp: () -> Unit = {},
+    onMoveConfirm: () -> Unit = {},
+    onMoveDismiss: () -> Unit = {},
     showHidden: Boolean = false,
     onShowHidden: (Boolean) -> Unit = {}
 ) {
@@ -270,37 +377,95 @@ private fun BrowserContent(
     // 行菜单的目标提升到页面层：放在行内会随 item 回收一起销毁
     var menuFile by remember { mutableStateOf<FileEntity?>(null) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var selectionMoreOpen by remember { mutableStateOf(false) }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
+    var renameDialogOpen by remember { mutableStateOf(false) }
+
+    val selectedFilesInOrder = remember(files, selectedPaths) {
+        files.filter { it.isFile && it.path in selectedPaths }
+    }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, end = 20.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back), onBack)
-            Column(Modifier.weight(1f).padding(start = 6.dp)) {
+        if (selectionMode) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppIconButton(
+                    Icons.Default.Close,
+                    stringResource(R.string.action_cancel),
+                    onClearSelection
+                )
                 Text(
-                    title,
-                    style = MaterialTheme.typography.headlineSmall,
+                    stringResource(R.string.library_selection_count, selectedPaths.size),
+                    style = MaterialTheme.typography.titleMedium,
                     color = c.textPrimary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.weight(1f).padding(start = 4.dp)
+                )
+                val canOperate = !busy && files.any { it.isFile }
+                TextButton(
+                    enabled = canOperate,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    onClick = onSelectAll
+                ) {
+                    Text(
+                        stringResource(R.string.action_select_all),
+                        color = if (canOperate) c.accent else c.textTertiary
+                    )
+                }
+                TextButton(
+                    enabled = canOperate,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    onClick = onInvertSelection
+                ) {
+                    Text(
+                        stringResource(R.string.action_select_invert),
+                        color = if (canOperate) c.accent else c.textTertiary
+                    )
+                }
+                TextButton(
+                    enabled = !busy && selectedPaths.isNotEmpty(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    onClick = { selectionMoreOpen = true }
+                ) {
+                    Text(
+                        stringResource(R.string.action_more),
+                        color = if (!busy && selectedPaths.isNotEmpty()) c.accent else c.textTertiary
+                    )
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, end = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back), onBack)
+                Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = c.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                // 只有一个卷时不展示切换器，避免给一个点不出第二个选项的入口
+                if (volumes.size > 1) {
+                    Spacer(Modifier.width(8.dp))
+                    VolumeSwitcher(
+                        volumes = volumes,
+                        active = activeVolume,
+                        onSelect = onSelectVolume
+                    )
+                }
+                // 设置入口常驻：连不上源时也要能改「显示隐藏文件夹」再重试，所以不挂在内容态里
+                AppIconButton(
+                    Icons.Default.Settings,
+                    stringResource(R.string.browser_settings_title),
+                    { settingsOpen = true }
                 )
             }
-            // 只有一个卷时不展示切换器，避免给一个点不出第二个选项的入口
-            if (volumes.size > 1) {
-                Spacer(Modifier.width(8.dp))
-                VolumeSwitcher(
-                    volumes = volumes,
-                    active = activeVolume,
-                    onSelect = onSelectVolume
-                )
-            }
-            // 设置入口常驻：连不上源时也要能改「显示隐藏文件夹」再重试，所以不挂在内容态里
-            AppIconButton(
-                Icons.Default.Settings,
-                stringResource(R.string.browser_settings_title),
-                { settingsOpen = true }
-            )
         }
 
         if (breadcrumbs.isNotEmpty()) {
@@ -319,7 +484,7 @@ private fun BrowserContent(
                         text = if (index == 0) rootLabel else item.name,
                         icon = if (index == 0 || !item.isFile) Icons.Default.Folder else Icons.Default.Movie,
                         // 点任意一级即回退到该层（旧版 FileDirItemAdapter 的 removeEnd + nextDir）
-                        onClick = if (index < breadcrumbs.lastIndex) {
+                        onClick = if (index < breadcrumbs.lastIndex && !selectionMode && !busy) {
                             { onCrumbClick(index) }
                         } else {
                             null
@@ -329,22 +494,52 @@ private fun BrowserContent(
             }
         }
 
-        SearchField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = stringResource(R.string.browser_search_hint),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
-        )
+        // 选择模式下收起搜索、筛选与排序：它们只改变可见列表，避免操作到被隐藏的选中项
+        if (!selectionMode) {
+            SearchField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = stringResource(R.string.browser_search_hint),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+            )
 
-        SortBar(
-            options = sortOptions,
-            selected = sortKey,
-            ascending = sortAscending,
-            onSelect = onSortKey,
-            onToggleOrder = onToggleSortOrder,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-            leading = stringResource(R.string.browser_item_count, files.size)
-        )
+            // 仅喜欢筛选：位于排序规则之前，可再次点击取消
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatePill(
+                    text = stringResource(R.string.browser_only_liked),
+                    selected = onlyLiked,
+                    trailingIcon = if (onlyLiked) Icons.Default.Close else null,
+                    trailingIconDesc = stringResource(R.string.browser_only_liked_clear),
+                    onClick = onToggleOnlyLiked
+                )
+            }
+
+            SortBar(
+                options = sortOptions,
+                selected = sortKey,
+                ascending = sortAscending,
+                onSelect = onSortKey,
+                onToggleOrder = onToggleSortOrder,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                leading = stringResource(R.string.browser_item_count, files.size)
+            )
+        } else if (busy) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(color = c.accent, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    stringResource(R.string.browser_operation_running),
+                    style = DyLikeType.meta,
+                    color = c.textSecondary
+                )
+            }
+        }
 
         if (error != null) {
             val permissionDenied = error == BrowserError.StoragePermission
@@ -390,14 +585,24 @@ private fun BrowserContent(
 
         if (files.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                EmptyState(
-                    stringResource(R.string.browser_empty_title),
-                    if (query.isNotBlank()) {
+                when {
+                    !hasAnyEntries && !onlyLiked -> EmptyState(
+                        stringResource(R.string.browser_empty_title),
+                        if (query.isNotBlank()) {
+                            stringResource(R.string.browser_empty_search)
+                        } else {
+                            stringResource(R.string.browser_empty_dir)
+                        }
+                    )
+                    onlyLiked && query.isBlank() -> EmptyState(
+                        stringResource(R.string.browser_liked_empty_title),
+                        stringResource(R.string.browser_liked_empty_body)
+                    )
+                    else -> EmptyState(
+                        stringResource(R.string.browser_empty_title),
                         stringResource(R.string.browser_empty_search)
-                    } else {
-                        stringResource(R.string.browser_empty_dir)
-                    }
-                )
+                    )
+                }
             }
             return@Column
         }
@@ -406,8 +611,29 @@ private fun BrowserContent(
             items(files, key = { it.path }) { item ->
                 FileRow(
                     item = item,
-                    onClick = { onOpenFile(item) },
-                    onMore = { menuFile = item }
+                    onClick = {
+                        if (selectionMode) {
+                            if (item.isFile && !busy) onToggleSelection(item)
+                        } else {
+                            onOpenFile(item)
+                        }
+                    },
+                    onLongClick = if (item.isFile) {
+                        {
+                            if (!busy) {
+                                if (selectionMode) onToggleSelection(item) else onStartSelection(item)
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    onMore = { menuFile = item },
+                    selectionMode = selectionMode,
+                    selected = item.isFile && item.path in selectedPaths,
+                    liked = item.isFile && item.path in likedPaths,
+                    longVideoMode = longVideoMode,
+                    onToggleFavorite = { onToggleFavorite(item) },
+                    onAddToPlaylist = { onAddFileToPlaylist(item) }
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 71.dp, end = 20.dp),
@@ -418,6 +644,7 @@ private fun BrowserContent(
         }
     }
 
+    // 文件夹「更多」菜单（只对文件夹开放）
     val target = menuFile
     if (target != null) {
         ModalBottomSheet(
@@ -449,6 +676,96 @@ private fun BrowserContent(
         }
     }
 
+    // 多选「更多」菜单：添加到喜欢 / 修改文件名 / 添加到播放列表 / 移动到 / 删除
+    if (selectionMoreOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { selectionMoreOpen = false },
+            sheetState = rememberModalBottomSheetState(),
+            containerColor = c.surface
+        ) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+                Text(
+                    stringResource(R.string.browser_selection_title, selectedPaths.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.textPrimary,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
+                )
+                SheetAction(Icons.Default.FavoriteBorder, stringResource(R.string.browser_action_add_to_like)) {
+                    selectionMoreOpen = false
+                    onAddSelectedToFavorites()
+                }
+                SheetAction(Icons.Default.DriveFileRenameOutline, stringResource(R.string.browser_action_rename)) {
+                    selectionMoreOpen = false
+                    renameDialogOpen = true
+                }
+                SheetAction(
+                    Icons.AutoMirrored.Filled.PlaylistPlay,
+                    stringResource(R.string.hint_add_to_playlist)
+                ) {
+                    selectionMoreOpen = false
+                    onAddSelectedToPlaylist()
+                }
+                SheetAction(Icons.Default.FolderOpen, stringResource(R.string.browser_action_move)) {
+                    selectionMoreOpen = false
+                    onOpenMovePicker()
+                }
+                SheetAction(Icons.Default.Delete, stringResource(R.string.action_delete)) {
+                    selectionMoreOpen = false
+                    confirmBatchDelete = true
+                }
+            }
+        }
+    }
+
+    if (renameDialogOpen) {
+        BatchRenameDialog(
+            count = selectedFilesInOrder.size,
+            selected = selectedFilesInOrder.map { it.path to it.name },
+            existingNames = files.map { it.name },
+            onDismiss = { renameDialogOpen = false },
+            onConfirm = { template ->
+                renameDialogOpen = false
+                onRenameSelected(selectedFilesInOrder.map { it.path }, template)
+            }
+        )
+    }
+
+    if (confirmBatchDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmBatchDelete = false },
+            title = { Text(stringResource(R.string.action_delete)) },
+            text = {
+                Text(stringResource(R.string.browser_delete_selected_confirm, selectedPaths.size))
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && selectedPaths.isNotEmpty(),
+                    onClick = {
+                        confirmBatchDelete = false
+                        onDeleteSelected()
+                    }
+                ) { Text(stringResource(R.string.action_confirmed)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBatchDelete = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (movePicker != null) {
+        MoveTargetSheet(
+            picker = movePicker,
+            currentPath = currentPath,
+            busy = busy,
+            onDismiss = onMoveDismiss,
+            onEnter = onMoveEnter,
+            onUp = onMoveUp,
+            onConfirm = onMoveConfirm
+        )
+    }
+
     if (settingsOpen) {
         ModalBottomSheet(
             onDismissRequest = { settingsOpen = false },
@@ -469,6 +786,176 @@ private fun BrowserContent(
                     onCheckedChange = onShowHidden
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BatchRenameDialog(
+    count: Int,
+    selected: List<Pair<String, String>>,
+    existingNames: Collection<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val c = LocalDyLikeColors.current
+    var template by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<RenameError?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.browser_rename_title, count)) },
+        text = {
+            Column {
+                Text(
+                    stringResource(R.string.browser_rename_hint),
+                    style = DyLikeType.meta,
+                    color = c.textSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = template,
+                    onValueChange = {
+                        template = it
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.browser_rename_placeholder)) },
+                    singleLine = true,
+                    isError = error != null
+                )
+                error?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(
+                            when (it) {
+                                RenameError.BlankTemplate -> R.string.browser_rename_error_blank
+                                RenameError.IllegalCharacter -> R.string.browser_rename_error_illegal
+                                RenameError.DuplicateName -> R.string.browser_rename_error_duplicate
+                                RenameError.NameExists -> R.string.browser_rename_error_exists
+                            }
+                        ),
+                        style = DyLikeType.meta,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = template.isNotBlank(),
+                onClick = {
+                    when (val plan = planBatchRename(selected, template, existingNames)) {
+                        is RenamePlan.Ready -> onConfirm(template.trim())
+                        is RenamePlan.Invalid -> error = plan.error
+                    }
+                }
+            ) { Text(stringResource(R.string.action_confirmed)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoveTargetSheet(
+    picker: MovePickerState,
+    currentPath: String,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onEnter: (FileEntity) -> Unit,
+    onUp: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val c = LocalDyLikeColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sameDir = picker.path.trimEnd('/') == currentPath.trimEnd('/')
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = c.surface
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)
+        ) {
+            Text(
+                stringResource(R.string.browser_move_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = c.textPrimary
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (picker.parentPath != null) {
+                    TextButton(
+                        enabled = !picker.loading,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                        onClick = onUp
+                    ) { Text(stringResource(R.string.browser_move_parent)) }
+                }
+                Text(
+                    picker.path,
+                    style = DyLikeType.meta,
+                    color = c.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            when {
+                picker.loading -> Box(
+                    Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = c.accent, modifier = Modifier.size(22.dp))
+                }
+                picker.error -> Text(
+                    stringResource(R.string.browser_list_failed),
+                    style = DyLikeType.meta,
+                    color = c.textSecondary,
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+                picker.folders.isEmpty() -> Text(
+                    stringResource(R.string.browser_move_empty),
+                    style = DyLikeType.meta,
+                    color = c.textTertiary,
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+                else -> Column(
+                    Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())
+                ) {
+                    picker.folders.forEach { folder ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onEnter(folder) }
+                                .padding(vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.Folder,
+                                null,
+                                tint = c.accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                folder.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = c.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton(
+                text = stringResource(R.string.browser_move_here),
+                enabled = !busy && !picker.loading && !picker.error && !sameDir,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onConfirm
+            )
         }
     }
 }
@@ -634,19 +1121,39 @@ private fun VolumeSwitcher(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileRow(
     item: FileEntity,
     onClick: () -> Unit,
-    onMore: () -> Unit
+    onMore: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    liked: Boolean = false,
+    longVideoMode: Boolean = true,
+    onToggleFavorite: () -> Unit = {},
+    onAddToPlaylist: () -> Unit = {}
 ) {
     val c = LocalDyLikeColors.current
 
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .padding(start = 20.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
+        Modifier.fillMaxWidth().then(clickModifier)
+            .padding(start = 12.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (selectionMode && item.isFile) {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = { onClick() },
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
         Box(
             Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
                 .background(if (item.isFile) c.surfaceRaised else c.accent.copy(alpha = .12f)),
@@ -678,19 +1185,34 @@ private fun FileRow(
             )
         }
         if (item.isFile) {
-            AppIconButton(
-                Icons.AutoMirrored.Filled.PlaylistPlay,
-                stringResource(R.string.cd_play),
-                onClick = onClick,
-                tint = c.accent
-            )
+            if (!selectionMode) {
+                if (longVideoMode) {
+                    AppIconButton(
+                        Icons.AutoMirrored.Filled.PlaylistPlay,
+                        stringResource(R.string.hint_add_to_playlist),
+                        onClick = onAddToPlaylist,
+                        tint = c.accent
+                    )
+                } else {
+                    AppIconButton(
+                        if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        stringResource(
+                            if (liked) R.string.browser_cd_unlike else R.string.browser_cd_like
+                        ),
+                        onClick = onToggleFavorite,
+                        tint = if (liked) c.like else c.accent
+                    )
+                }
+            }
         } else {
-            // 与旧版一致：只有目录行有「更多」，文件行直接点播放
-            AppIconButton(
-                Icons.Default.MoreVert,
-                stringResource(R.string.cd_more_actions),
-                onClick = onMore
-            )
+            // 与旧版一致：只有目录行有「更多」，文件行直接点播放；选择模式下不参与文件夹操作
+            if (!selectionMode) {
+                AppIconButton(
+                    Icons.Default.MoreVert,
+                    stringResource(R.string.cd_more_actions),
+                    onClick = onMore
+                )
+            }
         }
     }
 }
@@ -698,22 +1220,7 @@ private fun FileRow(
 @Preview(showBackground = true)
 @Composable
 private fun BrowserContentPreview() {
-    val volumes = listOf(
-        StorageVolume(
-            id = "primary",
-            label = "内部存储",
-            path = "/storage/emulated/0",
-            capacity = "可用 32.10 GB · 共 116.30 GB",
-            removable = false
-        ),
-        StorageVolume(
-            id = "sd",
-            label = "存储卡",
-            path = "/storage/1234-5678",
-            capacity = "可用 8.02 GB · 共 59.50 GB",
-            removable = true
-        )
-    )
+    val volumes = listOf<StorageVolume>()
     val files = listOf(
         FileEntity(name = "2024 演唱会", path = "/video/b", isFile = false),
         FileEntity(name = "第 01 集.mp4", path = "/video/a/第 01 集.mp4", isFile = true, size = 734_003_200),
@@ -724,7 +1231,7 @@ private fun BrowserContentPreview() {
             title = "本地存储",
             rootLabel = "内部存储",
             volumes = volumes,
-            activeVolume = volumes.first(),
+            activeVolume = null,
             breadcrumbs = listOf(FileEntity(name = "主页", path = "/storage/emulated/0", isFile = false)),
             files = files,
             query = "",

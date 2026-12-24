@@ -18,6 +18,14 @@ interface PlayingListDao {
     @Query("DELETE FROM playing_list_item WHERE session_id = :sessionId")
     suspend fun clearSession(sessionId: String)
 
+    /** 文件删除后清理队列快照里指向它的条目 */
+    @Query("DELETE FROM playing_list_item WHERE video_url = :videoUrl")
+    suspend fun deleteByVideoUrl(videoUrl: String)
+
+    /** 文件改名/移动后同步队列快照里的地址、标题与所在目录名 */
+    @Query("UPDATE playing_list_item SET id = :newId, name = :newName, video_url = :newUrl, parent_path = :newParentPath WHERE video_url = :oldUrl")
+    suspend fun updateVideoPath(oldUrl: String, newUrl: String, newName: String, newId: String, newParentPath: String)
+
     /** 季名在会话内一致，只取首行即可，避免为读一个字段把整个千条队列捞出来。 */
     @Query(
         "SELECT season_label FROM playing_list_item " +
