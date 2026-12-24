@@ -622,8 +622,12 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
     }
 
 
-    /** 隐藏所有控制 UI（沉浸态视觉），不改变 immersiveMode 状态标志。 */
-    private void hideAllControlUi() {
+    /**
+     * 隐藏所有控制 UI（沉浸态视觉），不改变 immersiveMode 状态标志。
+     * 除当前活跃页外，Activity 进入沉浸时也会对 ViewPager2 预创建/复用的邻页控件
+     * 调用本方法做同步隐藏，避免滑动切换时控件先露出再被隐藏。
+     */
+    public void hideAllControlUi() {
 
         mBinding.tvTitle.setVisibility(GONE);
         mBinding.playLike.setVisibility(GONE);
@@ -660,7 +664,11 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
     }
 
     public void changeVisibility() {
-        if (globalImmersiveMode) return;
+        if (globalImmersiveMode) {
+            // 沉浸态下被重新绑定/刷新的控件必须补一次隐藏，而不是保持旧可见性
+            hideAllControlUi();
+            return;
+        }
         mBinding.tvTitle.setVisibility(PlayerInitializer.Player.INSTANCE.getShortShowTitle() ? VISIBLE : GONE);
         mBinding.playLike.setVisibility(PlayerInitializer.Player.INSTANCE.getShortShowLike() ? VISIBLE : GONE);
         mBinding.layoutComment.setVisibility(PlayerInitializer.Player.INSTANCE.getShortShowComment() ? VISIBLE : GONE);
@@ -706,7 +714,7 @@ public class ShortVideoControlView extends FrameLayout implements IControlCompon
             case VideoView.STATE_PLAYING:
                 mBinding.playBtn.setVisibility(GONE);
 
-                if (!immersiveMode) {
+                if (!immersiveMode && !globalImmersiveMode) {
                     changeVisibility();
                     int[] videoSize = mControlWrapper.getVideoSize();
                     if (videoSize[1] / 9 * 16 <= videoSize[0]) {

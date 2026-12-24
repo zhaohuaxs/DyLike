@@ -201,6 +201,13 @@
     <string name="hint_rename">重命名</string>
     <string name="hint_file_name">文件名</string>
     <string name="action_share">分享</string>
+    <string name="action_file_info">文件信息</string>
+    <string name="info_label_resolution">分辨率</string>
+    <string name="info_label_codec">编码</string>
+    <string name="info_label_duration">时长</string>
+    <string name="info_label_frame_rate">帧率</string>
+    <string name="info_label_bit_rate">码率</string>
+    <string name="info_unknown">未知</string>
     <string name="hint_delete_video">确定删除该视频？</string>
     <string name="hint_delete_video_desc">视频文件删除后无法恢复，是否继续</string>
     <string name="hint_delete_media">确定删除该媒体库？</string>

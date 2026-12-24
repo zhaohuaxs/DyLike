@@ -1,6 +1,7 @@
 package me.lingci.dy.player.ui.compose.short_video
 
 import me.lingci.dy.player.ui.long_video.PlayInfo
+import me.lingci.dy.player.ui.short_video.ShortVideoFileInfo
 import me.lingci.dy.player.ui.short_video.ShortVideoRenameRequest
 import me.lingci.lib.dm.view.entity.xml.DmItem
 
@@ -24,6 +25,7 @@ data class ShortVideoDialogState(
     val settingsVisible: Boolean = false,
     val timerVisible: Boolean = false,
     val moreVisible: Boolean = false,
+    val infoRequest: ShortVideoFileInfo? = null,
     val commentRequest: ShortVideoCommentRequest? = null,
     val renameRequest: ShortVideoRenameRequest? = null,
     val deleteRequest: ShortVideoDeleteRequest? = null,

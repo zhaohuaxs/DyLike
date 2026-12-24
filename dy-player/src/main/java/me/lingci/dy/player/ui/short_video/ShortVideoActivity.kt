@@ -63,6 +63,7 @@ import me.lingci.dy.player.ui.long_video.PlayHelper
 import me.lingci.dy.player.util.AppUtil
 import me.lingci.dy.player.util.AppUtil.removeViewFormParent
 import me.lingci.dy.player.util.ExternalSubtitleLoader
+import me.lingci.dy.player.util.isMissingLocalVideo
 import me.lingci.dy.player.util.MediaPlaybackRecorder
 import me.lingci.dy.player.util.MediaManger
 import me.lingci.dy.player.util.PlaybackErrorLogger
@@ -295,6 +296,7 @@ class ShortVideoActivity : BaseActivity() {
             }
             immersiveScheduled = false
             control.enterImmersive()
+            syncImmersiveUiToAllControlViews()
         }
     }
     private fun scheduleImmersive() {
@@ -475,6 +477,7 @@ class ShortVideoActivity : BaseActivity() {
         return state.settingsVisible ||
             state.timerVisible ||
             state.moreVisible ||
+            state.infoRequest != null ||
             state.commentRequest != null ||
             state.renameRequest != null ||
             state.deleteRequest != null
@@ -499,6 +502,7 @@ class ShortVideoActivity : BaseActivity() {
                     onMoreDismiss = {
                         updateDialogState { it.copy(moreVisible = false) }
                     },
+                    onMoreInfo = ::onMoreInfo,
                     onMoreRename = ::onMoreRename,
                     onMoreDelete = ::onMoreDelete,
                     onMoreShare = ::onMoreShare,
@@ -518,7 +522,10 @@ class ShortVideoActivity : BaseActivity() {
                     onDeleteDismiss = {
                         updateDialogState { it.copy(deleteRequest = null) }
                     },
-                    onDeleteConfirm = ::onDeleteConfirm
+                    onDeleteConfirm = ::onDeleteConfirm,
+                    onInfoDismiss = {
+                        updateDialogState { it.copy(infoRequest = null) }
+                    }
                 )
             }
         }
@@ -547,6 +554,7 @@ class ShortVideoActivity : BaseActivity() {
                 settingsVisible = true,
                 timerVisible = false,
                 moreVisible = false,
+                infoRequest = null,
                 commentRequest = null,
                 renameRequest = null,
                 deleteRequest = null,
@@ -583,7 +591,7 @@ class ShortVideoActivity : BaseActivity() {
         timerCloseController.select(minutes)
     }
 
-    /** 更多按钮：打开重命名/删除/分享弹窗。 */
+    /** 更多按钮：打开文件信息/重命名/删除/分享弹窗。 */
     private fun showMoreDialog() {
         if (mCurPos !in mVideoList.indices) return
         updateDialogState {
@@ -591,10 +599,20 @@ class ShortVideoActivity : BaseActivity() {
                 moreVisible = true,
                 settingsVisible = false,
                 timerVisible = false,
+                infoRequest = null,
                 commentRequest = null,
                 renameRequest = null,
                 deleteRequest = null
             )
+        }
+    }
+
+    /** 更多弹窗点“文件信息”：收起弹窗后在 IO 读取元数据，再打开文件详情弹窗。 */
+    private fun onMoreInfo() {
+        updateDialogState { it.copy(moreVisible = false) }
+        lifecycleScope.launch {
+            val info = shortVideoFileActions.loadCurrentFileInfo() ?: return@launch
+            updateDialogState { it.copy(infoRequest = info) }
         }
     }
 
@@ -655,6 +673,7 @@ class ShortVideoActivity : BaseActivity() {
                 settingsVisible = false,
                 timerVisible = false,
                 moreVisible = false,
+                infoRequest = null,
                 renameRequest = null,
                 deleteRequest = null,
                 commentRequest = ShortVideoCommentRequest(
@@ -822,23 +841,49 @@ class ShortVideoActivity : BaseActivity() {
         random: Boolean,
         list: MutableList<VideoData>
     ) {
-        // 收藏查询与 id / like 派生放 IO：千条队列在主线程做 1000 次 md5 会拖慢起播
-        withContext(Dispatchers.IO) {
+        var adjustedIndex = index
+        var skippedMissing = 0
+        // 收藏查询、缺失本地文件过滤与 id / like 派生放 IO：千条队列在主线程做 1000 次 md5 会拖慢起播
+        val prepared = withContext(Dispatchers.IO) {
             val ids = DatabaseManager.favoriteDao.listVideoIds().toSet()
-            list.forEach {
-                it.id = it.md5()
-                it.like = ids.contains(it.id)
+            val result = ArrayList<VideoData>(list.size)
+            var removedBeforeIndex = 0
+            list.forEachIndexed { originalIndex, video ->
+                // 过期列表里可能残留已删除的本地文件：起播前统一剔除，避免滑到时进入 STATE_ERROR
+                if (video.isMissingLocalVideo()) {
+                    if (originalIndex < index) removedBeforeIndex++
+                    skippedMissing++
+                    return@forEachIndexed
+                }
+                video.id = video.md5()
+                video.like = ids.contains(video.id)
+                result.add(video)
             }
-            Log.d("ShortVideoActivity", "initData prepared size=${list.size} favorites=${ids.size}")
+            adjustedIndex = (index - removedBeforeIndex).coerceIn(0, (result.size - 1).coerceAtLeast(0))
+            Log.d(
+                "ShortVideoActivity",
+                "initData prepared size=${result.size} favorites=${ids.size} skippedMissing=$skippedMissing"
+            )
+            result
         }
-        var currentIndex = index
-        if (((customRandom && random) || (!customRandom && spUtil.shortRandom)) && index in list.indices) {
-            val data = list.removeAt(index)
-            mVideoList.addAll(list.shuffled())
+        if (prepared.isEmpty()) {
+            if (skippedMissing > 0) {
+                ToastUtil.showToast(this, "文件已不存在，无法播放")
+            }
+            finish()
+            return
+        }
+        if (skippedMissing > 0) {
+            ToastUtil.showToast(this, "已跳过 $skippedMissing 个不存在的文件")
+        }
+        var currentIndex = adjustedIndex
+        if (((customRandom && random) || (!customRandom && spUtil.shortRandom)) && adjustedIndex in prepared.indices) {
+            val data = prepared.removeAt(adjustedIndex)
+            mVideoList.addAll(prepared.shuffled())
             mVideoList.add(0, data)
             currentIndex = 0
         } else {
-            mVideoList.addAll(list)
+            mVideoList.addAll(prepared)
         }
 
         // 播放器视图已在 onCreate 同步构造（ensureVideoViewConstructed），此处仅初始化列表
@@ -1502,6 +1547,10 @@ class ShortVideoActivity : BaseActivity() {
         val nextPos = targetPos
         val videoBean = mVideoList[nextPos]
         val targetUrl = videoBean.videoUrl
+        if (videoBean.isMissingLocalVideo()) {
+            logAndCache(TAG, "D", "preload skip missing local file: pos=$nextPos")
+            return
+        }
 
         // A: 同规格近期预载失败过；B: 该 url 失败冷却期内 —— 都不再初始化解码器
         if (PreloadCapabilityGuard.isKnownUnsupported(targetUrl)) {
@@ -1705,6 +1754,7 @@ class ShortVideoActivity : BaseActivity() {
         cancelImmersive()
         if (ShortVideoControlView.isGlobalImmersive()) {
             activeShortVideoControlView?.enterImmersive()
+            syncImmersiveUiToAllControlViews()
         } else {
             scheduleImmersive()
         }
@@ -1729,13 +1779,26 @@ class ShortVideoActivity : BaseActivity() {
     private fun startPlay(position: Int, force: Boolean = false) {
         if (position !in mVideoList.indices) return
 
+        val videoBean = mVideoList[position]
+        val mediaId = stableMediaId(videoBean)
+        if (videoBean.isMissingLocalVideo()) {
+            // 停留期间文件被外部删除 / 列表过期：跳过并移除该项，避免播放器进入 STATE_ERROR 后停住
+            logAndCache(TAG, "E", "startPlay skip missing local file: pos=$position")
+            ToastUtil.showToast(this, "文件不存在，已跳过")
+            if (mCurPos != position && mCurPos in mVideoList.indices) {
+                saveProgressAt(mCurPos, force = true)
+            }
+            // 先对齐 mCurPos，让 removeItemById 走「删除当前项」分支：释放旧播放器、修正页码并自动续播下一项
+            mCurPos = position
+            removeItemById(mediaId)
+            return
+        }
+
         if (!force && mNextPreloadedPos == position && mNextVideoView != null) {
             swapToPreloaded(position)
             return
         }
 
-        val videoBean = mVideoList[position]
-        val mediaId = stableMediaId(videoBean)
         val existing = playRequests.current
         // 幂等保护：同一媒体且仍在播放时不重复起播；但 ERROR 态必须放行，
         // 否则网络抖动后用户无法在同页重试（hasPlayer() 仍 true 会直接 return）。
@@ -1821,6 +1884,7 @@ class ShortVideoActivity : BaseActivity() {
         if (ShortVideoControlView.isGlobalImmersive()) {
             // 沉浸中切页保持隐藏，滑动不退出沉浸，仅单击才退出
             holder.shortVideoControlView.enterImmersive()
+            syncImmersiveUiToAllControlViews()
         } else {
             scheduleImmersive()
         }
@@ -2025,6 +2089,21 @@ class ShortVideoActivity : BaseActivity() {
             } else {
                 view.alpha = CONTROL_ALPHA_FULL
             }
+        }
+    }
+
+    /**
+     * 沉浸是全局状态，但 enterImmersive() 只作用于当前活跃页的 ControlView。
+     * ViewPager2(offscreenPageLimit=2) 在进入沉浸前已预创建的邻页控件仍是可见状态，
+     * 滑动露出时会先显示、切页完成后才被隐藏；这里把所有已挂载页的控件统一隐藏。
+     * 之后新建/复用的控件由 ShortVideoControlView 构造与 changeVisibility() 按 globalImmersiveMode 处理。
+     */
+    private fun syncImmersiveUiToAllControlViews() {
+        if (!::mViewPagerImpl.isInitialized) return
+        val count = mViewPagerImpl.childCount
+        for (i in 0 until count) {
+            val holder = mViewPagerImpl.getChildAt(i).tag as? ShortVideoAdapter.ViewHolder ?: continue
+            holder.shortVideoControlView.hideAllControlUi()
         }
     }
 

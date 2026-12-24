@@ -1,6 +1,13 @@
 package me.lingci.dy.player.ui.short_video
 
 import android.content.Intent
+import android.media.MediaDataSource
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.system.Os
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
@@ -12,21 +19,44 @@ import me.lingci.dy.player.R
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.room.DatabaseManager
+import me.lingci.dy.player.ui.compose.browser.BrowserVideoOps
+import me.lingci.dy.player.ui.compose.model.formatDuration
+import me.lingci.dy.player.ui.compose.model.formatFileSize
+import me.lingci.dy.player.util.AppUtil
 import me.lingci.dy.player.util.LibraryCompat
 import me.lingci.dy.player.util.ShortTitleFormatter
 import me.lingci.dy.player.util.SpUtil
+import me.lingci.dy.player.util.thumb.RemoteThumbSource
 import me.lingci.dy.player.view.ShortVideoControlView
 import me.lingci.dy.player.view.ShortVideoController
 import me.lingci.lib.base.storage.IStorage
 import me.lingci.lib.base.util.logD
 import me.lingci.lib.base.util.md5
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** 重命名请求：捕获打开弹窗时的位置和主文件名，提交时仍按该位置改名。 */
 data class ShortVideoRenameRequest(
     val position: Int,
     val baseName: String,
     val extension: String
+)
+
+/** “文件信息”弹窗快照；字段均为格式化后的展示文本，空串表示该项无数据。 */
+data class ShortVideoFileInfo(
+    val name: String,
+    val resolution: String = "",
+    val codec: String = "",
+    val duration: String = "",
+    val frameRate: String = "",
+    val bitRate: String = "",
+    val size: String = "",
+    val createdTime: String = "",
+    val modifiedTime: String = ""
 )
 
 /**
@@ -61,6 +91,27 @@ class ShortVideoFileActions(
             baseName = videoData.name.substringBeforeLast(".", videoData.name),
             extension = videoData.videoUrl.substringAfterLast(".", "")
         )
+    }
+
+    /**
+     * 读取当前视频的“文件信息”快照（文件属性 + 容器/轨道元数据），必须在协程中调用。
+     * 文件属性优先本地 stat；远端条目用列表缓存值，缺失时按存储源 getFileInfo 兜底。
+     * 分辨率/编码/时长等由 MediaMetadataRetriever 解复用得到，本地直接读路径，
+     * 远端复用 RemoteThumbSource 的随机读数据源（与缩略图同一条链路）。
+     */
+    suspend fun loadCurrentFileInfo(): ShortVideoFileInfo? {
+        val position = currentPosition()
+        val list = videoList()
+        if (position !in list.indices) return null
+        val videoData = list[position]
+        return withContext(Dispatchers.IO) {
+            try {
+                readFileInfo(videoData)
+            } catch (e: Exception) {
+                logD("loadFileInfo failed", e.message)
+                ShortVideoFileInfo(name = videoData.name)
+            }
+        }
     }
 
     /** 按重命名请求提交新主文件名，扩展名沿用原文件。 */
@@ -175,6 +226,23 @@ class ShortVideoFileActions(
                 false
             }
 
+            if (success) {
+                // 同步数据库：video_data 主键随 URL 变化，收藏/历史/播放列表/缩略图一并迁移
+                val newPath = oldPath.substring(0, oldPath.lastIndexOf("/") + 1) + newName
+                try {
+                    BrowserVideoOps.syncPathChanged(
+                        activity.applicationContext,
+                        oldPath,
+                        newPath,
+                        newName,
+                        newParentPath = oldPath.substringBeforeLast("/").substringAfterLast("/"),
+                        detachFromLibrary = false
+                    )
+                } catch (e: Exception) {
+                    logD("renameVideo db sync failed", e.message)
+                }
+            }
+
             withContext(Dispatchers.Main) {
                 if (success) {
                     // oldPath 对 WebDav 是完整 URL（含 https:// 前缀），这里只替换末段文件名，
@@ -218,6 +286,17 @@ class ShortVideoFileActions(
                 false
             }
 
+            if (success) {
+                // 统一清理 video_data（子表级联）与孤儿引用、缩略图、队列快照；失败时退回旧清理口径
+                val synced = try {
+                    BrowserVideoOps.syncDeleted(activity.applicationContext, path)
+                } catch (e: Exception) {
+                    logD("deleteVideo db sync failed", e.message)
+                    false
+                }
+                if (!synced) cleanupDeletedVideo(mediaId)
+            }
+
             withContext(Dispatchers.Main) {
                 if (success) {
                     removeItemById(mediaId)
@@ -227,6 +306,206 @@ class ShortVideoFileActions(
                 }
             }
         }
+    }
+
+    /**
+     * 文件删除成功后清理各处引用：收藏、播放历史、播放列表条目与缩略图缓存。
+     * 不清理的话，从喜欢 / 历史 / 播放列表入口仍能点到已删文件并触发播放错误。
+     */
+    private suspend fun cleanupDeletedVideo(mediaId: String) {
+        try {
+            DatabaseManager.favoriteDao.deleteByVideoId(mediaId)
+        } catch (e: Exception) {
+            logD("cleanup favorite failed", e.message)
+        }
+        try {
+            DatabaseManager.playHistoryDao.deleteByVideoId(mediaId)
+        } catch (e: Exception) {
+            logD("cleanup history failed", e.message)
+        }
+        try {
+            DatabaseManager.playlistItemDao.deleteByVideoId(mediaId)
+        } catch (e: Exception) {
+            logD("cleanup playlist item failed", e.message)
+        }
+        try {
+            val thumb = AppUtil.buildThumbFile(activity.applicationContext, mediaId)
+            if (thumb.exists()) thumb.delete()
+        } catch (e: Exception) {
+            logD("cleanup thumb failed", e.message)
+        }
+    }
+
+    /** 汇总文件属性与媒体元数据，生成“文件信息”弹窗快照。 */
+    private suspend fun readFileInfo(videoData: VideoData): ShortVideoFileInfo {
+        val url = videoData.videoUrl
+        val name = videoData.name.ifBlank { url.substringBefore('?').substringAfterLast('/') }
+        val localPath = when {
+            url.startsWith("/") -> url
+            url.startsWith("file://") -> Uri.parse(url).path
+            else -> null
+        }
+
+        var size = videoData.fileSize
+        var modified = videoData.lastModified
+        var created = 0L
+        val localFile = localPath?.let(::File)
+        if (localFile != null && localFile.exists()) {
+            size = localFile.length()
+            modified = localFile.lastModified()
+            created = readCreationTime(localFile)
+        } else if (size <= 0 || modified <= 0) {
+            // 从数据库恢复的远端条目不带列表返回值，按存储源 stat 一次兜底
+            runCatching {
+                val storage = resolveStorage(videoData)
+                if (storage != null) storage.getFileInfo(storage.toRelativePath(url)) else null
+            }.getOrNull()?.let { entity ->
+                if (size <= 0) size = entity.size
+                if (modified <= 0) modified = entity.lastModified
+            }
+        }
+
+        val meta = readVideoMeta(videoData, localPath)
+        val rotated = meta.rotation == 90 || meta.rotation == 270
+        val width = if (rotated) meta.height else meta.width
+        val height = if (rotated) meta.width else meta.height
+        val frameRate = when {
+            meta.frameRate > 0f -> meta.frameRate
+            meta.frameCount > 0 && meta.durationMs > 0 ->
+                meta.frameCount * 1000f / meta.durationMs
+            else -> 0f
+        }
+
+        return ShortVideoFileInfo(
+            name = name,
+            resolution = if (width > 0 && height > 0) "$width × $height" else "",
+            codec = formatVideoCodec(meta.codecMime.ifBlank { meta.mime }),
+            duration = if (meta.durationMs > 0) formatDuration(meta.durationMs) else "",
+            frameRate = if (frameRate > 0f) String.format(Locale.US, "%.2f fps", frameRate) else "",
+            bitRate = formatBitRate(meta.bitRate),
+            size = if (size > 0) formatFileSize(size) else "",
+            createdTime = formatDateTime(created),
+            modifiedTime = formatDateTime(modified)
+        )
+    }
+
+    private data class VideoMeta(
+        val width: Int = 0,
+        val height: Int = 0,
+        val rotation: Int = 0,
+        val mime: String = "",
+        val codecMime: String = "",
+        val durationMs: Long = 0L,
+        val bitRate: Long = 0L,
+        val frameRate: Float = 0f,
+        val frameCount: Long = 0L
+    )
+
+    /** 用 MediaMetadataRetriever 解复用读取视频规格；失败返回空值，不影响文件属性展示。 */
+    private fun readVideoMeta(videoData: VideoData, localPath: String?): VideoMeta {
+        val retriever = MediaMetadataRetriever()
+        var source: MediaDataSource? = null
+        return try {
+            if (localPath != null) {
+                retriever.setDataSource(localPath)
+            } else {
+                source = RemoteThumbSource.open(videoData) ?: return VideoMeta()
+                retriever.setDataSource(source)
+            }
+            fun meta(key: Int): String? = retriever.extractMetadata(key)
+            val fileMime = meta(MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()
+            VideoMeta(
+                width = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
+                height = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0,
+                rotation = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0,
+                mime = fileMime,
+                codecMime = readVideoTrackCodec(localPath, source),
+                durationMs = meta(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
+                bitRate = meta(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull() ?: 0L,
+                frameRate = meta(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull() ?: 0f,
+                frameCount = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toLongOrNull() ?: 0L
+            )
+        } catch (e: Exception) {
+            logD("readVideoMeta failed", e.message)
+            VideoMeta()
+        } finally {
+            runCatching { retriever.release() }
+            runCatching { source?.close() }
+        }
+    }
+
+    /**
+     * 读取首条视频轨道的编码 MIME（如 video/avc）。
+     * MediaMetadataRetriever 的 METADATA_KEY_MIMETYPE 返回的是容器类型（如 video/mp4），
+     * 真实编码需从轨道格式的 MediaFormat.KEY_MIME 获取。
+     */
+    private fun readVideoTrackCodec(localPath: String?, source: MediaDataSource?): String {
+        val extractor = MediaExtractor()
+        return try {
+            when {
+                localPath != null -> extractor.setDataSource(localPath)
+                source != null -> extractor.setDataSource(source)
+                else -> return ""
+            }
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i)
+                    .getString(MediaFormat.KEY_MIME)
+                    .orEmpty()
+                if (mime.startsWith("video/")) return mime
+            }
+            ""
+        } catch (e: Exception) {
+            logD("readVideoTrackCodec failed", e.message)
+            ""
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
+    /**
+     * 文件创建时间（毫秒）。API 26+ 走 java.nio 的 creationTime（Android 实际取 inode ctime），
+     * 低版本或失败时回退 Os.stat 的 st_ctime；都拿不到返回 0。
+     */
+    private fun readCreationTime(file: File): Long {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val millis = runCatching {
+                Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+                    .creationTime().toMillis()
+            }.getOrNull() ?: 0L
+            if (millis > 0L) return millis
+        }
+        return runCatching { Os.stat(file.absolutePath).st_ctime * 1000L }.getOrDefault(0L)
+    }
+
+    /** MIME → 常见编码名称；未知类型原样展示 MIME。 */
+    private fun formatVideoCodec(mime: String): String {
+        val key = mime.trim().lowercase(Locale.ROOT)
+        return when (key) {
+            "" -> ""
+            "video/avc" -> "H.264 (AVC)"
+            "video/hevc" -> "H.265 (HEVC)"
+            "video/av01" -> "AV1"
+            "video/x-vnd.on2.vp9" -> "VP9"
+            "video/x-vnd.on2.vp8" -> "VP8"
+            "video/mp4v-es" -> "MPEG-4"
+            "video/3gpp" -> "H.263"
+            "video/mpeg2" -> "MPEG-2"
+            else -> mime.trim()
+        }
+    }
+
+    private fun formatBitRate(bitRate: Long): String {
+        if (bitRate <= 0) return ""
+        return if (bitRate >= 1_000_000) {
+            String.format(Locale.US, "%.2f Mbps", bitRate / 1_000_000.0)
+        } else {
+            String.format(Locale.US, "%.0f kbps", bitRate / 1000.0)
+        }
+    }
+
+    private fun formatDateTime(epochMs: Long): String {
+        if (epochMs <= 0L) return ""
+        return SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(epochMs))
     }
 
     /** 根据媒体库记录优先解析 storageId，兼容旧数据只按视频类型匹配存储源。 */

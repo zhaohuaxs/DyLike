@@ -26,13 +26,14 @@ import me.lingci.dy.player.R
 import me.lingci.lib.base.R as BaseR
 
 /**
- * 短视频“更多”底部弹窗：重命名、删除、分享。
+ * 短视频“更多”底部弹窗：文件信息、重命名、删除、分享。
  * 点击动作后由 Activity 统一收起本弹窗并打开下一级弹窗。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShortMoreSheet(
     onDismiss: () -> Unit,
+    onInfo: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit
@@ -50,6 +51,11 @@ fun ShortMoreSheet(
                 .padding(bottom = 16.dp)
         ) {
             TransparentDialogBarsEffect()
+            MoreActionRow(
+                iconRes = R.drawable.ic_info_outline_24,
+                label = stringResource(R.string.action_file_info),
+                onClick = onInfo
+            )
             MoreActionRow(
                 iconRes = R.drawable.ic_drive_file_rename_outline_24,
                 label = stringResource(R.string.action_rename),

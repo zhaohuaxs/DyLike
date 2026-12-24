@@ -15,6 +15,7 @@ fun ShortVideoDialogHost(
     onSettingsChanged: () -> Unit,
     onTimerClose: () -> Unit,
     onMoreDismiss: () -> Unit,
+    onMoreInfo: () -> Unit,
     onMoreRename: () -> Unit,
     onMoreDelete: () -> Unit,
     onMoreShare: () -> Unit,
@@ -26,11 +27,13 @@ fun ShortVideoDialogHost(
     onRenameDismiss: () -> Unit,
     onRenameConfirm: (String) -> Unit,
     onDeleteDismiss: () -> Unit,
-    onDeleteConfirm: () -> Unit
+    onDeleteConfirm: () -> Unit,
+    onInfoDismiss: () -> Unit
 ) {
     if (state.moreVisible) {
         ShortMoreSheet(
             onDismiss = onMoreDismiss,
+            onInfo = onMoreInfo,
             onRename = onMoreRename,
             onDelete = onMoreDelete,
             onShare = onMoreShare
@@ -70,6 +73,12 @@ fun ShortVideoDialogHost(
         ShortDeleteVideoDialog(
             onDismiss = onDeleteDismiss,
             onConfirm = onDeleteConfirm
+        )
+    }
+    state.infoRequest?.let { info ->
+        ShortVideoFileInfoDialog(
+            info = info,
+            onDismiss = onInfoDismiss
         )
     }
 }
