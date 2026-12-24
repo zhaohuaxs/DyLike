@@ -21,6 +21,7 @@ import me.lingci.dy.player.ui.compose.sort.SortSpec
 import me.lingci.dy.player.util.AppUtil
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.dy.player.util.decodeHtmlEntities
+import me.lingci.dy.player.util.isMissingLocalVideo
 
 enum class LikesPhase { Loading, Content, Empty }
 
@@ -119,8 +120,12 @@ class LikesViewModel(app: Application) : AndroidViewModel(app) {
                 if (sort.ascending) byName else byName.reversed()
             }
         }
-        videos = sorted
-        val items = withContext(Dispatchers.IO) { sorted.map { it.toItemUi() } }
+        // 本地文件已被外部删除的收藏项不展示（也避免点击后起播报错）；存在性检查放 IO
+        val available = withContext(Dispatchers.IO) {
+            sorted.filterNot { it.isMissingLocalVideo() }
+        }
+        videos = available
+        val items = withContext(Dispatchers.IO) { available.map { it.toItemUi() } }
         _state.value = LikesUiState(
             phase = if (items.isEmpty()) LikesPhase.Empty else LikesPhase.Content,
             items = items,

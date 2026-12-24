@@ -56,7 +56,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -184,6 +183,8 @@ fun DetailRoute(
         onQueryChange = vm::setQuery,
         onSortField = vm::setSortField,
         onToggleSortOrder = vm::toggleSortOrder,
+        onToggleShowText = vm::toggleShowText,
+        onToggleShowFileMeta = vm::toggleShowFileMeta,
         onLoadMore = vm::loadMore,
         onJumpLastPlayed = vm::jumpToLastPlayed,
         onJumpToIndex = vm::jumpToIndex,
@@ -256,7 +257,7 @@ private fun DetailDirectPlayStatusPreview() {
 /**
  * 媒体库详情：短视频走瀑布流，长视频走线性剧集列表。
  *
- * 卡片数据（缩略图路径 / 宽高比 / 修改时间）全部来自 [ShortCardUiModel]，
+ * 卡片数据（缩略图路径 / 宽高比 / 信息角标文本）全部来自 [ShortCardUiModel]，
  * 组合期不再做 md5、`File.exists()`、图片尺寸解码；并且只渲染 [DetailUiState.entries]
  * 这部分「已解析」的条目，滚动到底再续页——上千个视频也不会在首帧集中做 IO。
  */
@@ -273,6 +274,10 @@ fun DetailScreen(
     onQueryChange: (String) -> Unit = {},
     onSortField: (DetailSortField) -> Unit = {},
     onToggleSortOrder: () -> Unit = {},
+    /** 「显示/隐藏标题」：偏好持久化在 ViewModel（全局 SP），切页 / 重启后保留 */
+    onToggleShowText: () -> Unit = {},
+    /** 「显示/隐藏信息」：缩略图内左下角「日期 | 大小」角标，同样全局持久化 */
+    onToggleShowFileMeta: () -> Unit = {},
     onLoadMore: () -> Unit = {},
     onJumpLastPlayed: () -> Unit = {},
     onJumpToIndex: (Int) -> Unit = {},
@@ -292,7 +297,6 @@ fun DetailScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    var hideText by rememberSaveable { mutableStateOf(true) }
     var opEdDialogOpen by remember { mutableStateOf(false) }
 
     val entries = state.entries
@@ -429,9 +433,11 @@ fun DetailScreen(
         Column(Modifier.fillMaxSize()) {
             DetailTopBar(
                 title = title,
-                hideText = hideText,
+                showText = state.showText,
+                showFileMeta = state.showFileMeta,
                 onBack = onBack,
-                onToggleText = { hideText = !hideText }
+                onToggleText = onToggleShowText,
+                onToggleFileMeta = onToggleShowFileMeta
             )
             SearchField(
                 state.query,
@@ -483,7 +489,8 @@ fun DetailScreen(
                         ) { _, entry ->
                             ShortCard(
                                 card = entry.card,
-                                hideText = hideText,
+                                showText = state.showText,
+                                showFileMeta = state.showFileMeta,
                                 isLastPlayed = entry.lastPlay,
                                 onClick = { onPlay(playList, entry.playIndex, true, state.seasonLabel) }
                             )
@@ -537,9 +544,11 @@ fun DetailScreen(
                     ) {
                         DetailTopBar(
                             title = title,
-                            hideText = null,
+                            showText = null,
+                            showFileMeta = false,
                             onBack = onBack,
-                            onToggleText = {}
+                            onToggleText = {},
+                            onToggleFileMeta = {}
                         )
                         DetailHeaderBlock(
                             cover = state.cover,
@@ -599,9 +608,11 @@ fun DetailScreen(
                     topBar = {
                         DetailTopBar(
                             title = title,
-                            hideText = null,
+                            showText = null,
+                            showFileMeta = false,
                             onBack = onBack,
-                            onToggleText = {}
+                            onToggleText = {},
+                            onToggleFileMeta = {}
                         )
                     },
                     headerBlock = {
@@ -801,9 +812,12 @@ private fun EpisodeList(
 @Composable
 private fun DetailTopBar(
     title: String,
-    hideText: Boolean?,
+    /** 短视频瀑布流传状态值；长视频页面传 null（没有卡片显示开关，不出菜单） */
+    showText: Boolean?,
+    showFileMeta: Boolean,
     onBack: () -> Unit,
-    onToggleText: () -> Unit
+    onToggleText: () -> Unit,
+    onToggleFileMeta: () -> Unit
 ) {
     val c = LocalDyLikeColors.current
     var menuOpen by remember { mutableStateOf(false) }
@@ -822,15 +836,34 @@ private fun DetailTopBar(
             )
         }
         // 排序已移到列表里的 SortBar：顶栏下拉既显示不了当前生效的字段，也要多一次点击才能看到选项。
-        // 这里只留「显示/隐藏文本」这类没有别处入口的开关。
-        if (hideText != null) {
+        // 这里只留「显示/隐藏标题」「显示/隐藏信息」这类没有别处入口的卡片显示开关（偏好全局持久化）。
+        if (showText != null) {
             Box {
                 AppIconButton(Icons.Default.MoreVert, "更多", { menuOpen = true })
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (hideText) "显示文本" else "隐藏文本") },
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (showText) R.string.action_hide_title else R.string.action_show_title
+                                )
+                            )
+                        },
                         onClick = {
                             onToggleText()
+                            menuOpen = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (showFileMeta) R.string.action_hide_info else R.string.action_show_info
+                                )
+                            )
+                        },
+                        onClick = {
+                            onToggleFileMeta()
                             menuOpen = false
                         }
                     )
@@ -1143,7 +1176,8 @@ private fun OpEdOffsetDialog(
 @Composable
 private fun ShortCard(
     card: ShortCardUiModel,
-    hideText: Boolean,
+    showText: Boolean,
+    showFileMeta: Boolean,
     isLastPlayed: Boolean,
     onClick: () -> Unit
 ) {
@@ -1174,8 +1208,9 @@ private fun ShortCard(
                 // 缩略图是后补的（生成晚于首帧）时，卡片高度不会跟着变，这里用 Crop 填满而不是留黑边
                 contentScale = ContentScale.Crop
             )
-            // 卡片标题在图片下方，图上只可能有左上角的「上次播放」角标，原先压在缩略图底部的
-            // 黑色渐变蒙层不承载任何文案，只会让缩略图整体发暗（纯色占位图上尤其明显），已移除
+            // 图上角标只有两处：左上「上次播放」、左下「信息（日期 | 大小）」，都是图片内的 Surface，
+            // 一个在上一个在下；标题在图片下方（见下），三者互不影响。
+            // 原先压在缩略图底部的黑色渐变蒙层不承载任何文案，只会让缩略图整体发暗，已移除。
             if (isLastPlayed) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
@@ -1190,8 +1225,28 @@ private fun ShortCard(
                     )
                 }
             }
+            if (showFileMeta && card.metaText.isNotEmpty()) {
+                // 3 列手机单卡约 105dp，扣掉内外 padding 文字可用约 81dp：
+                // `2026-12-18 | 482.35 MB` 单行放不下，允许自然折成「日期 |」「大小」两行
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    // 压在缩略图上的角标固定用「浅黑底 + 白字」：不跟随主题（浅色主题下 textPrimary 是深色，
+                    // 配深底会变成黑字黑底）；alpha 取 0.28 与 Components 里的图上标签一致，不把图片压暗
+                    color = Color.Black.copy(alpha = 0.28f),
+                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                ) {
+                    Text(
+                        card.metaText,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        style = DyLikeType.micro,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
-        if (!hideText) {
+        if (showText) {
             Spacer(Modifier.height(6.dp))
             Text(
                 card.title,
@@ -1215,7 +1270,8 @@ private fun DetailShortPreview() {
                     id = "preview-$index",
                     title = "第 ${index + 1} 集",
                     thumbPath = null,
-                    aspectRatio = if (index % 3 == 0) 3f / 4f else 16f / 9f
+                    aspectRatio = if (index % 3 == 0) 3f / 4f else 16f / 9f,
+                    metaText = if (index % 3 == 0) "2026-12-18 | 482.35 MB" else "2026-12-18 | 12.4 MB"
                 ),
                 playIndex = index,
                 lastPlay = index == 2
@@ -1230,6 +1286,9 @@ private fun DetailShortPreview() {
                 playList = emptyList(),
                 totalCount = entries.size,
                 shortMode = true,
+                // 预览打开两个卡片开关：图片下方标题 + 左上「上次播放」/ 左下「日期 | 大小」角标
+                showText = true,
+                showFileMeta = true,
                 // 预览里带上「上次播放」：卡片描边 + 底部跳转按钮
                 lastPlayedIndex = 2
             )

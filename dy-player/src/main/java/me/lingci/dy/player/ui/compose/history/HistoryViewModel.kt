@@ -26,6 +26,7 @@ import me.lingci.dy.player.ui.compose.sort.SortSpec
 import me.lingci.dy.player.util.AppUtil
 import me.lingci.dy.player.util.CoverHelper
 import me.lingci.dy.player.util.SpUtil
+import me.lingci.dy.player.util.isMissingLocalVideo
 
 /**
  * 历史页条目：分组项（媒体库 / 播放列表）与单文件项在 UI 上渲染差异很大，
@@ -228,8 +229,10 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
 
-        val singleItems = standalone.map { history ->
+        val singleItems = standalone.mapNotNull { history ->
             val video = videoById[history.videoId]
+            // 本地文件已被外部删除的单文件记录不再展示，避免点击后起播报错（buildState 在 IO 线程）
+            if (video != null && video.isMissingLocalVideo()) return@mapNotNull null
             HistoryItemUi.Single(
                 key = "${PlaySource.STANDALONE.value}|${history.sourceKey}|${history.videoId}",
                 videoId = history.videoId,

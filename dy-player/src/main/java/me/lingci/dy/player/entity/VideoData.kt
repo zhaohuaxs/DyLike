@@ -75,6 +75,11 @@ data class VideoData(
     @Ignore
     var lastModified: Long = 0,
 
+    // 远端条目（WebDAV/SMB）列目录时带回的文件大小，不落库（排序/详情页角标运行时用）；
+    // 本地文件不预填，按页解析时再 stat，避免整库扫描阶段对上千条逐项 stat。
+    @Ignore
+    var fileSize: Long = 0,
+
     ) : Parcelable {
 
     /**

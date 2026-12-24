@@ -166,6 +166,13 @@ open class SpUtil(context: Context) : SpBase(context) {
 
     var browserShowHide by SPManager.boolean(false)
 
+    // 媒体库详情页（短视频瀑布流）卡片显示偏好：全局一套，不按 mediaId 区分（同 sort.detail）。
+    // detailShowText：图片下方标题，默认隐藏（等价于旧 hideText = true）；
+    // detailShowFileMeta：缩略图内左下角「日期 | 大小」角标，默认隐藏。
+    var detailShowText by SPManager.boolean(false)
+
+    var detailShowFileMeta by SPManager.boolean(false)
+
     var navLabels by SPManager.boolean(false)
 
     var themeMode by SPManager.int(0)

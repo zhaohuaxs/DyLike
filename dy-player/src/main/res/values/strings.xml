@@ -533,9 +533,11 @@
     <string name="likes_unlike_confirm">确定将这个视频移出喜欢列表？</string>
     <string name="likes_remove_failed">移出失败，请重试</string>
 
-    <!-- 卡片文字开关（喜欢页 / 媒体库详情共用） -->
-    <string name="action_show_text">显示文本</string>
-    <string name="action_hide_text">隐藏文本</string>
+    <!-- 卡片显示开关（喜欢页 / 媒体库详情共用）：标题与信息（缩略图内左下角「日期 | 大小」） -->
+    <string name="action_show_title">显示标题</string>
+    <string name="action_hide_title">隐藏标题</string>
+    <string name="action_show_info">显示信息</string>
+    <string name="action_hide_info">隐藏信息</string>
 
     <!-- 媒体库首页 -->
     <string name="library_title">DyLike</string>

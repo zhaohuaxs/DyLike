@@ -1,5 +1,7 @@
 package me.lingci.dy.player.ui.compose.model
 
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -36,4 +38,10 @@ fun formatFileSize(bytes: Long): String {
     } else {
         String.format(Locale.US, "%.2f %s", size, units[unitIndex])
     }
+}
+
+/** 文件日期（设备本地时区的 yyyy-MM-dd）；<= 0（未知）返回 ""。每次新建 formatter，可并发调用。 */
+fun formatFileDate(epochMs: Long): String {
+    if (epochMs <= 0L) return ""
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(epochMs))
 }

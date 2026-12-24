@@ -133,7 +133,7 @@ fun LikesScreen(
     var unlikeKey by remember { mutableStateOf<String?>(null) }
 
     val items = state.items
-    val toggleLabel = stringResource(if (hideText) R.string.action_show_text else R.string.action_hide_text)
+    val toggleLabel = stringResource(if (hideText) R.string.action_show_title else R.string.action_hide_title)
 
     Column(Modifier.fillMaxSize()) {
         Row(

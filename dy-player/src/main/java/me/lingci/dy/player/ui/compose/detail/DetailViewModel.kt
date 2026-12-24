@@ -32,6 +32,8 @@ import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.room.DatabaseManager
 import me.lingci.dy.player.ui.compose.components.ThumbCache
 import me.lingci.dy.player.ui.compose.model.MediaUiModel
+import me.lingci.dy.player.ui.compose.model.formatFileDate
+import me.lingci.dy.player.ui.compose.model.formatFileSize
 import me.lingci.dy.player.ui.compose.sort.SortSpec
 import me.lingci.dy.player.data.media.MediaHelper
 import me.lingci.dy.player.ui.danmaku_binding.isUsableBindingTrack
@@ -57,7 +59,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 卡片渲染需要的全部数据，**不含 Room 实体**。
  *
- * 缩略图路径、宽高比、修改时间都在 ViewModel 的 IO 线程算好：
+ * 缩略图路径、宽高比、信息角标文本都在 ViewModel 的 IO 线程算好：
  * 卡片组合期只读字段，不碰磁盘、不算 md5，首帧就是最终尺寸，
  * 瀑布流不会因为图片晚到 / 比例修正而整体重排。
  */
@@ -68,7 +70,9 @@ data class ShortCardUiModel(
     val thumbPath: String?,
     val aspectRatio: Float,
     /** 可用的绑定弹幕轨道数，与弹幕绑定页同口径；0 表示未绑定或不展示 */
-    val dmCount: Int = 0
+    val dmCount: Int = 0,
+    /** 缩略图内左下角信息角标：`yyyy-MM-dd | 12.34 MB`；两端都拿不到时为 ""（不渲染角标） */
+    val metaText: String = ""
 )
 
 /**
@@ -106,6 +110,10 @@ data class DetailUiState(
     /** 封面已在读库时解析好：组件不再需要实体 + 资源列表才能画一张图 */
     val cover: MediaUiModel? = null,
     val shortMode: Boolean = false,
+    /** 短视频卡片是否显示图片下方标题（全局偏好 detailShowText，默认隐藏） */
+    val showText: Boolean = false,
+    /** 短视频卡片是否显示缩略图内左下角「日期 | 大小」角标（全局偏好 detailShowFileMeta，默认隐藏） */
+    val showFileMeta: Boolean = false,
     val opOffset: Int = 0,
     val edOffset: Int = 0,
     val query: String = "",
@@ -161,9 +169,15 @@ class DetailViewModel(private val app: Application) : ViewModel() {
      */
     private var sortSpec: SortSpec = sp.readDetailSort()
 
+    // 卡片显示偏好（全局 SP）：与 sortSpec 同理，load() 会整体换新 state，必须另存字段并在构造 state 时带入。
+    private var showText: Boolean = sp.detailShowText
+    private var showFileMeta: Boolean = sp.detailShowFileMeta
+
     /** 解析结果缓存：排序 / 搜索来回切换时不重复读盘，也不重复算比例 */
     private val cardCache = ConcurrentHashMap<String, ShortCardUiModel>()
-    private val modifiedTimes = ConcurrentHashMap<String, Long>()
+
+    /** 文件元数据缓存（修改时间 + 大小）：按时间排序与卡片信息角标共用，避免重复 stat */
+    private val fileMetaCache = ConcurrentHashMap<String, FileMeta>()
 
     /** 缩略图目录只解析一次：`externalCacheDir` 是 Binder 调用，按项取在千级列表里代价可观 */
     private val thumbDir: File by lazy {
@@ -187,6 +201,19 @@ class DetailViewModel(private val app: Application) : ViewModel() {
      * 跨季切换直接复用，避免每次点 Tab 都重新 PROPFIND / 遍历磁盘；换库按 mediaId 自动失效。
      */
     private var seasonGroupsCache: Pair<String, List<SeasonGroup>>? = null
+
+    /**
+     * 短视频媒体库的递归平铺结果缓存：整棵目录树在首次进入时扫一次，同一次页面停留内
+     * 排序 / 搜索 / 续页复用；refresh() 与强制 load() 会作废重扫（否则播放页里删除 / 改名
+     * 文件后返回详情页仍会命中旧列表），换库或路径/来源变化也会自动失效。
+     */
+    private data class FlatCacheKey(
+        val mediaId: String,
+        val path: String,
+        val type: MediaLibType,
+        val storageId: String?
+    )
+    private var flatVideosCache: Pair<FlatCacheKey, List<VideoData>>? = null
     private var activeSeasonDir: String = ""
 
     /**
@@ -220,6 +247,8 @@ class DetailViewModel(private val app: Application) : ViewModel() {
      */
     fun load(mediaId: String, force: Boolean = false, keepContent: Boolean = false) {
         if (!force && loadedId == mediaId && _state.value.phase == DetailPhase.Content) return
+        // 强制重载 / 换库时作废平铺扫描缓存：否则删改名后重新扫描仍拿到旧列表
+        if (force || loadedId != mediaId) flatVideosCache = null
         loadedId = mediaId
         cancelJobs()
         generation++
@@ -256,20 +285,24 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             }
             rows = base.rows
             cardCache.clear()
-            modifiedTimes.clear()
+            fileMetaCache.clear()
             // 排序偏好是跨页面记忆的：进页面就按上次选的顺序排，而不是先按默认顺序闪一下再排
             val sort = sortSpec
-            if (sort.modeOr(DetailSortField.Default) == DetailSortField.Modified) ensureModifiedTimes()
+            if (sort.modeOr(DetailSortField.Default) == DetailSortField.Modified) ensureFileMeta()
             ordered = withContext(Dispatchers.Default) { filterAndSort(rows, "", sort) }
 
             // 首屏只解析一屏多一点：短视频库常常上千条，全量解析等于每次进页面都做一次全盘 IO
-            val first = resolvePage(ordered, 0, FIRST_PAGE, withDmCount = !base.shortMode)
+            val first = resolvePage(
+                ordered, 0, FIRST_PAGE, withDmCount = !base.shortMode, withFileMeta = base.shortMode
+            )
             loadedEnd = first.size
             _state.value = DetailUiState(
                 phase = DetailPhase.Content,
                 media = base.media,
                 cover = base.cover,
                 shortMode = base.shortMode,
+                showText = showText,
+                showFileMeta = showFileMeta,
                 opOffset = base.media.opOffset,
                 edOffset = base.media.edOffset,
                 sortField = sort.modeOr(DetailSortField.Default),
@@ -299,7 +332,9 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         cancelJobs()
         val gen = ++generation
         seasonGroupsCache = null
-        modifiedTimes.clear()
+        // 从播放页返回会触发 refresh()：必须作废短视频平铺缓存，否则删 / 改名过的文件仍在列表里
+        flatVideosCache = null
+        fileMetaCache.clear()
         refreshJob = viewModelScope.launch {
             _state.value = current.copy(refreshing = true)
             val base = try {
@@ -321,10 +356,12 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             rows = base.rows
             cardCache.clear()
             val sort = sortSpec
-            if (sort.modeOr(DetailSortField.Default) == DetailSortField.Modified) ensureModifiedTimes()
+            if (sort.modeOr(DetailSortField.Default) == DetailSortField.Modified) ensureFileMeta()
             ordered = withContext(Dispatchers.Default) { filterAndSort(rows, latest.query, sort) }
             val resolveCount = minOf(maxOf(FIRST_PAGE, latest.entries.size), ordered.size)
-            val resolved = resolvePage(ordered, 0, resolveCount, withDmCount = !base.shortMode)
+            val resolved = resolvePage(
+                ordered, 0, resolveCount, withDmCount = !base.shortMode, withFileMeta = base.shortMode
+            )
             loadedEnd = resolved.size
             _state.value = latest.copy(
                 media = base.media,
@@ -349,6 +386,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
 
     /** 季 Tab 点击：根库切季只换缓存里的分组；一季一库则切到对应 mediaId 重读。 */
     fun selectSeason(key: String) {
+        if (_state.value.shortMode) return
         if (key.isBlank()) return
         val groups = seasonGroupsCache?.second.orEmpty()
         val isSeasonDir = groups.any { it.path == key }
@@ -383,7 +421,9 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         val gen = generation
         pageJob = viewModelScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
-            val page = resolvePage(ordered, start, PAGE_SIZE, withDmCount = !current.shortMode)
+            val page = resolvePage(
+                ordered, start, PAGE_SIZE, withDmCount = !current.shortMode, withFileMeta = current.shortMode
+            )
             if (gen != generation) return@launch
             if (page.isEmpty()) {
                 _state.value = _state.value.copy(hasMore = false)
@@ -428,7 +468,9 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             val merged = _state.value.entries.toMutableList()
             var end = loadedEnd
             while (end <= target) {
-                val page = resolvePage(ordered, end, PAGE_SIZE, withDmCount = !current.shortMode)
+                val page = resolvePage(
+                    ordered, end, PAGE_SIZE, withDmCount = !current.shortMode, withFileMeta = current.shortMode
+                )
                 if (page.isEmpty()) break
                 merged += page
                 end += page.size
@@ -480,7 +522,9 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             val merged = _state.value.entries.toMutableList()
             var end = loadedEnd
             while (end <= target) {
-                val page = resolvePage(ordered, end, PAGE_SIZE, withDmCount = !current.shortMode)
+                val page = resolvePage(
+                    ordered, end, PAGE_SIZE, withDmCount = !current.shortMode, withFileMeta = current.shortMode
+                )
                 if (page.isEmpty()) break
                 merged += page
                 end += page.size
@@ -543,6 +587,20 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         }
     }
 
+    /** 菜单「显示/隐藏标题」：全局 SP 持久化，只换 state 字段，不重读列表。 */
+    fun toggleShowText() {
+        showText = !showText
+        sp.detailShowText = showText
+        _state.value = _state.value.copy(showText = showText)
+    }
+
+    /** 菜单「显示/隐藏信息」：缩略图内左下角「日期 | 大小」角标，全局 SP 持久化。 */
+    fun toggleShowFileMeta() {
+        showFileMeta = !showFileMeta
+        sp.detailShowFileMeta = showFileMeta
+        _state.value = _state.value.copy(showFileMeta = showFileMeta)
+    }
+
     /** 片头片尾偏移：先更新 UI 状态再落库，避免要等 IO 才刷新头部。 */
     fun updateOpEd(op: Int, ed: Int) {
         val media = _state.value.media ?: return
@@ -567,11 +625,13 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         jumpJob?.cancel()
         val sort = sortSpec
         // 按修改时间排序才需要逐项 stat，默认顺序与名称排序完全不碰磁盘
-        if (sort.modeOr(DetailSortField.Default) == DetailSortField.Modified) ensureModifiedTimes()
+        if (sort.modeOr(DetailSortField.Default) == DetailSortField.Modified) ensureFileMeta()
 
         val sorted = withContext(Dispatchers.Default) { filterAndSort(rows, query, sort) }
         ordered = sorted
-        val first = resolvePage(ordered, 0, FIRST_PAGE, withDmCount = !_state.value.shortMode)
+        val first = resolvePage(
+            ordered, 0, FIRST_PAGE, withDmCount = !_state.value.shortMode, withFileMeta = _state.value.shortMode
+        )
         loadedEnd = first.size
         _state.value = _state.value.copy(
             query = query,
@@ -636,7 +696,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
                 filtered.sortedByDescending { it.sortTitle }
             }
             DetailSortField.Modified -> {
-                val comparator = compareBy<VideoRow> { modifiedTimes[it.key] ?: 0L }
+                val comparator = compareBy<VideoRow> { fileMetaCache[it.key]?.modified ?: 0L }
                 filtered.sortedWith(if (sort.ascending) comparator else comparator.reversed())
             }
         }
@@ -652,7 +712,8 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         source: List<VideoRow>,
         from: Int,
         size: Int,
-        withDmCount: Boolean
+        withDmCount: Boolean,
+        withFileMeta: Boolean
     ): List<DetailEntryUi> {
         if (from >= source.size || size <= 0) return emptyList()
         val end = minOf(from + size, source.size)
@@ -663,7 +724,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
                     permits.withPermit {
                         val row = source[index]
                         DetailEntryUi(
-                            card = cardOf(row, withDmCount),
+                            card = cardOf(row, withDmCount, withFileMeta),
                             playIndex = index,
                             lastPlay = row.video.lastPlay
                         )
@@ -673,7 +734,7 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         }
     }
 
-    private fun cardOf(row: VideoRow, withDmCount: Boolean): ShortCardUiModel {
+    private fun cardOf(row: VideoRow, withDmCount: Boolean, withFileMeta: Boolean): ShortCardUiModel {
         cardCache[row.key]?.let { return it }
         // 目录只取一次：externalCacheDir 是 Binder 调用，按项取在千级列表里非常可观
         val thumbFile = File(thumbDir, "${row.key}.${AppUtil.THUMB_TYPE}")
@@ -687,24 +748,35 @@ class DetailViewModel(private val app: Application) : ViewModel() {
             title = row.title,
             thumbPath = thumbPath,
             aspectRatio = ThumbCache.aspectRatio(thumbPath),
-            dmCount = if (withDmCount) boundDmCount(row.video) else 0
+            dmCount = if (withDmCount) boundDmCount(row.video) else 0,
+            metaText = if (withFileMeta) buildFileMetaText(fileMetaOf(row)) else ""
         )
         cardCache[row.key] = card
         return card
     }
 
+    /** 卡片信息角标文本：`yyyy-MM-dd | 12.34 MB`，已知段才拼，两端都未知返回 ""。 */
+    private fun buildFileMetaText(meta: FileMeta): String =
+        listOf(formatFileDate(meta.modified), formatFileSize(meta.size))
+            .filter { it.isNotEmpty() }
+            .joinToString(" | ")
+
+    /** 每项元数据只 stat 一次：排序与卡片角标共用 [fileMetaCache]。 */
+    private fun fileMetaOf(row: VideoRow): FileMeta =
+        fileMetaCache.getOrPut(row.key) { row.video.fileMeta() }
+
     /** 绑定弹幕数口径与弹幕绑定页一致：只计可用轨道，缓存文件缺失的本地轨道不算。 */
     private fun boundDmCount(video: VideoData): Int =
         PlayHelper.loadInfoSync(app, video)?.dmTrack.orEmpty().count { it.isUsableBindingTrack() }
 
-    /** 按时间排序前一次性把全量 mtime 读进内存（IO + 4 路并发），排序本身只读 Map。 */
-    private suspend fun ensureModifiedTimes() = withContext(Dispatchers.IO) {
-        val missing = rows.filter { !modifiedTimes.containsKey(it.key) }
+    /** 按时间排序前一次性把全量 mtime / 大小读进内存（IO + 4 路并发），排序与卡片角标只读 Map。 */
+    private suspend fun ensureFileMeta() = withContext(Dispatchers.IO) {
+        val missing = rows.filter { !fileMetaCache.containsKey(it.key) }
         if (missing.isEmpty()) return@withContext
         val permits = Semaphore(PARALLEL_READS)
         coroutineScope {
             missing.forEach { row ->
-                launch { permits.withPermit { modifiedTimes[row.key] = row.video.modifiedTime() } }
+                launch { permits.withPermit { fileMetaCache[row.key] = row.video.fileMeta() } }
             }
         }
     }
@@ -730,16 +802,26 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         val listStart = SystemClock.elapsedRealtime()
         // 用户也可能通过「文件浏览 → 主目录」把剧集根直接加进媒体库：根下只有季子目录、
         // 没有视频。此时逐季下钻，季 Tab 由子目录构造，播放队列天然等于当前季；
-        // 普通单级库 / 一季一库仍走原逻辑。
-        val groups = seasonGroupsCache?.takeIf { it.first == mediaId }?.second
-            ?: loadSeasonGroups(media).also { seasonGroupsCache = mediaId to it }
-        val activeDir = activeSeasonDir.takeIf { dir -> groups.any { it.path == dir } }
-            ?: groups.firstOrNull()?.path.orEmpty()
-        activeSeasonDir = activeDir
-        val videos = if (groups.isNotEmpty()) {
-            groups.first { it.path == activeDir }.videos
+        // 普通单级库 / 一季一库仍走原逻辑。短视频模式没有季概念，直接递归平铺全部子目录视频。
+        val groups = if (shortMode) {
+            emptyList()
         } else {
-            loadVideos(media)
+            seasonGroupsCache?.takeIf { it.first == mediaId }?.second
+                ?: loadSeasonGroups(media).also { seasonGroupsCache = mediaId to it }
+        }
+        val activeDir = if (shortMode) {
+            ""
+        } else {
+            activeSeasonDir.takeIf { dir -> groups.any { it.path == dir } }
+                ?: groups.firstOrNull()?.path.orEmpty()
+        }
+        activeSeasonDir = activeDir
+        val flatCacheKey = FlatCacheKey(mediaId, media.path, media.type, media.storageId)
+        val videos = when {
+            shortMode -> flatVideosCache?.takeIf { it.first == flatCacheKey }?.second
+                ?: loadVideos(media, flatDirectories = true).also { flatVideosCache = flatCacheKey to it }
+            groups.isNotEmpty() -> groups.first { it.path == activeDir }.videos
+            else -> loadVideos(media)
         }
         if (media.playLast.isNotBlank()) {
             videos.forEach { it.lastPlay = media.playLast == it.videoUrl }
@@ -768,42 +850,46 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         // 老库（v1 升级上来）series_key 可能为空，这里按 path 现算兜底，避免升级后聚合失效。
         val runtimeSeriesKey = SeriesKey.seriesKeyOf(media.path, media.type, media.storageId)
             .ifBlank { media.seriesKey }
-        val seasonLabel = if (groups.isNotEmpty()) {
-            groups.first { it.path == activeDir }.label
-        } else {
-            SeriesKey.seasonLabelOf(media.path)
+        val seasonLabel = when {
+            shortMode -> ""
+            groups.isNotEmpty() -> groups.first { it.path == activeDir }.label
+            else -> SeriesKey.seasonLabelOf(media.path)
         }
-        val seasons = when {
-            groups.isNotEmpty() -> groups.sortedWith(
-                compareBy<SeasonGroup> { SeriesKey.seasonNumberOf(it.label) }.thenBy { it.label }
-            ).map { group ->
-                SeasonUi(
-                    mediaId = group.path,
-                    label = group.label,
-                    selected = group.path == activeDir
-                )
-            }
-            runtimeSeriesKey.isBlank() -> emptyList()
-            else -> DatabaseManager.mediaDataDao.listLibrary()
-                // 不能只按 series_key 查库：旧版扫描 / 文件浏览「添加媒体库」曾直调 insert
-                // 绕过 LibraryCompat 打标，这些行 series_key 恒为空串，SQL 查不到。
-                // 这里按 path 现算兜底，与首页一剧一卡的 groupBy 口径保持一致。
-                .filter { candidate ->
-                    SeriesKey.seriesKeyOf(candidate.path, candidate.type, candidate.storageId)
-                        .ifBlank { candidate.seriesKey } == runtimeSeriesKey
-                }
-                .sortedWith(
-                    compareBy<MediaData> { SeriesKey.seasonNumberOf(SeriesKey.seasonLabelOf(it.path)) }
-                        .thenBy { it.title }
-                )
-                .map { season ->
+        val seasons = if (shortMode) {
+            emptyList()
+        } else {
+            when {
+                groups.isNotEmpty() -> groups.sortedWith(
+                    compareBy<SeasonGroup> { SeriesKey.seasonNumberOf(it.label) }.thenBy { it.label }
+                ).map { group ->
                     SeasonUi(
-                        mediaId = season.id,
-                        label = SeriesKey.seasonLabelOf(season.path)
-                            .ifBlank { season.title.decodeHtmlEntities() },
-                        selected = season.id == media.id
+                        mediaId = group.path,
+                        label = group.label,
+                        selected = group.path == activeDir
                     )
                 }
+                runtimeSeriesKey.isBlank() -> emptyList()
+                else -> DatabaseManager.mediaDataDao.listLibrary()
+                    // 不能只按 series_key 查库：旧版扫描 / 文件浏览「添加媒体库」曾直调 insert
+                    // 绕过 LibraryCompat 打标，这些行 series_key 恒为空串，SQL 查不到。
+                    // 这里按 path 现算兜底，与首页一剧一卡的 groupBy 口径保持一致。
+                    .filter { candidate ->
+                        SeriesKey.seriesKeyOf(candidate.path, candidate.type, candidate.storageId)
+                            .ifBlank { candidate.seriesKey } == runtimeSeriesKey
+                    }
+                    .sortedWith(
+                        compareBy<MediaData> { SeriesKey.seasonNumberOf(SeriesKey.seasonLabelOf(it.path)) }
+                            .thenBy { it.title }
+                    )
+                    .map { season ->
+                        SeasonUi(
+                            mediaId = season.id,
+                            label = SeriesKey.seasonLabelOf(season.path)
+                                .ifBlank { season.title.decodeHtmlEntities() },
+                            selected = season.id == media.id
+                        )
+                    }
+            }
         }
         return DetailPayload(media, rows, shortMode, cover, seasons, seasonLabel)
     }
@@ -821,7 +907,9 @@ class DetailViewModel(private val app: Application) : ViewModel() {
     private suspend fun readPlaylistAsMedia(playlistId: String): MediaData? {
         val startedAt = SystemClock.elapsedRealtime()
         val playlist = DatabaseManager.playlistDao.getById(playlistId) ?: return null
-        // 一条 JOIN 取回全部视频，替代「1 次全量 playlist_item + N 次 video_data 单条查」的 N+1
+        // 清理本地文件已不存在的条目（与启动自动播放入口同口径），避免片单仍指向已删文件
+        runCatching { LibraryCompat.syncPlaylistVideos(playlistId) }
+            .onFailure { Log.d(TAG, "sync playlist failed: $playlistId ${it.message}") }
         val items = DatabaseManager.playlistItemDao.listVideosByPlaylist(playlistId)
         Log.d(TAG, "片单取数 items=${items.size} cost=${SystemClock.elapsedRealtime() - startedAt}ms")
         return MediaData(
@@ -834,8 +922,8 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         )
     }
 
-    private suspend fun loadVideos(media: MediaData): List<VideoData> =
-        MediaVideoLoader.load(app, media)
+    private suspend fun loadVideos(media: MediaData, flatDirectories: Boolean = false): List<VideoData> =
+        MediaVideoLoader.load(app, media, flatDirectories = flatDirectories)
 
     /**
      * 剧集根库：根目录只有季子目录时逐季下钻。
@@ -922,6 +1010,9 @@ class DetailViewModel(private val app: Application) : ViewModel() {
         jumpJob?.cancel()
     }
 
+    /** 文件元数据：修改时间（排序）、大小（卡片角标） */
+    private data class FileMeta(val modified: Long, val size: Long)
+
     /** 渲染行：HTML 实体解码、排序用的小写标题提前算好；md5 留到真正要用（解析卡片 / 时间排序）时才算。 */
     private class VideoRow(val video: VideoData, val title: String) {
         val sortTitle: String = title.lowercase()
@@ -940,15 +1031,18 @@ class DetailViewModel(private val app: Application) : ViewModel() {
     )
 
     /**
-     * 排序用的修改时间。
+     * 文件元数据（修改时间 + 大小）：排序与卡片信息角标共用。
      *
-     * 远端条目（WebDAV/SMB/在线）没有可 stat 的本地文件，时间来自列目录时的 [VideoData.lastModified]；
-     * 早期实现只判断本地存储、远端恒返回 0，导致「按修改时间排序」在远端库上等于没排。
+     * 远端条目（WebDAV/SMB/在线）没有可 stat 的本地文件，值来自列目录时的 [VideoData.lastModified] /
+     * [VideoData.fileSize]；本地文件按需 stat，只发生在按页解析 / 按时间排序时，不随整库扫描线性增长。
      */
-    private fun VideoData.modifiedTime(): Long = when {
-        lastModified > 0L -> lastModified
-        type == StorageType.LOCAL_STORAGE -> File(videoUrl).lastModified()
-        else -> 0L
+    private fun VideoData.fileMeta(): FileMeta = when {
+        lastModified > 0L || fileSize > 0L -> FileMeta(lastModified, fileSize)
+        type == StorageType.LOCAL_STORAGE -> {
+            val file = File(videoUrl)
+            FileMeta(file.lastModified(), file.length())
+        }
+        else -> FileMeta(0L, 0L)
     }
 
     companion object {
