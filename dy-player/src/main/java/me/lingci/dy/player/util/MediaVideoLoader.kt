@@ -2,11 +2,11 @@ package me.lingci.dy.player.util
 
 import android.app.Application
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.toList
 import me.lingci.dy.player.entity.MediaData
 import me.lingci.dy.player.entity.MediaLibType
 import me.lingci.dy.player.entity.VideoData
 import me.lingci.dy.player.room.DatabaseManager
-import me.lingci.lib.base.storage.entity.StorageType
 import me.lingci.lib.base.util.FileOperator
 import me.lingci.lib.base.util.Log
 import me.lingci.lib.base.util.PermissionUtil
@@ -30,11 +30,14 @@ object MediaVideoLoader {
     /**
      * @param assignParentMediaId 为 true 时给缺少归属的临时视频补上 `mediaId`：
      * 播放列表落库需要它（`video_data.media_id` 是外键），否则会落进虚拟宿主。
+     * @param flatDirectories 为 true 时把根目录及所有层级子目录中的视频平铺加载（短视频媒体库）；
+     * 为 false 时保持原有「只列当前目录」语义（长视频按季分组由详情页另行处理）。
      */
     suspend fun load(
         app: Application,
         media: MediaData,
-        assignParentMediaId: Boolean = false
+        assignParentMediaId: Boolean = false,
+        flatDirectories: Boolean = false
     ): List<VideoData> {
         val videos = when (media.type) {
             MediaLibType.HISTORY -> DatabaseManager.playHistoryDao.listHistoryVideos()
@@ -50,11 +53,16 @@ object MediaVideoLoader {
                     throw StoragePermissionRequiredException()
                 }
                 val path = media.path.ifBlank { FileOperator.movieFolder.path }
-                FileOperator.getSortedFiles(File(path), FileOperator.VIDEO_EXTENSIONS).map { VideoData(it) }
+                val files = if (flatDirectories) {
+                    FlatFolderScanner.collectLocalVideos(File(path), FileOperator.VIDEO_EXTENSIONS)
+                } else {
+                    FileOperator.getSortedFiles(File(path), FileOperator.VIDEO_EXTENSIONS)
+                }
+                files.map { VideoData(it) }
             }
             // 浏览器“添加到媒体库”只落 MediaData，不会把远端目录扫进 video_data；
             // 这里按绑定资源库实时列目录，与旧版详情页的远端处理一致。
-            MediaLibType.WEBDAV, MediaLibType.SMB -> loadRemoteVideos(media)
+            MediaLibType.WEBDAV, MediaLibType.SMB -> loadRemoteVideos(media, flatDirectories)
             else -> DatabaseManager.videoDataDao.listByMedia(media.id)
         }
         if (assignParentMediaId) {
@@ -63,30 +71,38 @@ object MediaVideoLoader {
         return videos
     }
 
-    private suspend fun loadRemoteVideos(media: MediaData): List<VideoData> {
+    private suspend fun loadRemoteVideos(
+        media: MediaData,
+        flatDirectories: Boolean
+    ): List<VideoData> {
         val sources = DatabaseManager.sourceDataDao.list()
         val storageId = LibraryCompat.effectiveStorageId(media, sources) ?: return emptyList()
         val source = sources.firstOrNull { it.id == storageId } ?: return emptyList()
         val storage = source.toStorage() ?: return emptyList()
         return try {
             if (!storage.testConnect()) return emptyList()
-            val videos = mutableListOf<VideoData>()
-            storage.listFile(media.path, false).collect { item ->
-                if (item.isFile && item.name.isVideo()) {
-                    videos += VideoData().apply {
-                        name = item.name
-                        videoUrl = storage.fullPath(item.path)
-                        putToken(storage.getToken())
-                        type = source.storageType()
-                        parentPath = item.path.substringBeforeLast("/").substringAfterLast("/")
-                        mediaId = media.id
-                        // 远端没有本地文件可 stat，「按修改时间排序」只能靠列目录带回的时间戳
-                        lastModified = item.lastModified
-                        id = md5()
-                    }
+            val items = if (flatDirectories) {
+                FlatFolderScanner.collectRemoteFiles(media.path) { path ->
+                    storage.listFile(path, false).toList()
+                }
+            } else {
+                storage.listFile(media.path, false).toList()
+                    .filter { it.isFile && it.name.isVideo() }
+            }
+            items.map { item ->
+                VideoData().apply {
+                    name = item.name
+                    videoUrl = storage.fullPath(item.path)
+                    putToken(storage.getToken())
+                    type = source.storageType()
+                    parentPath = item.path.substringBeforeLast("/").substringAfterLast("/")
+                    mediaId = media.id
+                    // 远端没有本地文件可 stat：修改时间与大小都来自列目录
+                    lastModified = item.lastModified
+                    fileSize = item.size
+                    id = md5()
                 }
             }
-            videos
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

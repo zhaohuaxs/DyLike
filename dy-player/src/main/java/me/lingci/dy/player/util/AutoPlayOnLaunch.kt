@@ -14,7 +14,7 @@ import me.lingci.lib.base.util.Log
 import me.lingci.lib.base.util.isVideo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -113,7 +113,9 @@ object AutoPlayOnLaunch {
 
         // 异步加载视频列表（按媒体库类型分发，复用旧版媒体库页的加载方式）
         val videos = withContext(Dispatchers.IO) {
-            runCatching { loadVideosForMedia(context, spUtil, media) }.getOrNull()
+            runCatching {
+                loadVideosForMedia(context, spUtil, media, flatDirectories = !longVideoMode)
+            }.getOrNull()
         }
         if (videos.isNullOrEmpty()) {
             Log.d(TAG, "media has no videos: ${media.title}")
@@ -200,14 +202,21 @@ object AutoPlayOnLaunch {
      * 按媒体库类型加载视频列表，与旧版媒体库页的本地/远程加载逻辑对齐。
      */
     private suspend fun loadVideosForMedia(
-        context: Context, spUtil: SpUtil, media: MediaData
+        context: Context,
+        spUtil: SpUtil,
+        media: MediaData,
+        flatDirectories: Boolean
     ): List<VideoData> = when (media.type) {
         MediaLibType.DEFAULT, MediaLibType.LOCAL -> {
-            // 本地：扫描路径下视频文件
+            // 本地：短视频库递归平铺子目录，长视频库保持只扫当前目录
             var path = media.path
             if (path.isBlank()) path = FileOperator.movieFolder.path
-            FileOperator.getSortedFiles(File(path), FileOperator.VIDEO_EXTENSIONS)
-                .map { VideoData(it) }
+            val files = if (flatDirectories) {
+                FlatFolderScanner.collectLocalVideos(File(path), FileOperator.VIDEO_EXTENSIONS)
+            } else {
+                FileOperator.getSortedFiles(File(path), FileOperator.VIDEO_EXTENSIONS)
+            }
+            files.map { VideoData(it) }
         }
         MediaLibType.ONLINE -> {
             // 在线：剧集从 video_data 读取（Room3：MediaData.items 为 @Ignore 字段，Room 读出恒为空）
@@ -215,7 +224,7 @@ object AutoPlayOnLaunch {
         }
         MediaLibType.WEBDAV, MediaLibType.SMB -> {
             // 远程：连接资源源并列举视频文件
-            loadRemoteVideos(spUtil, media)
+            loadRemoteVideos(spUtil, media, flatDirectories)
         }
         else -> emptyList()
     }
@@ -223,7 +232,11 @@ object AutoPlayOnLaunch {
     /**
      * 加载远程媒体库（WebDAV/SMB）的视频列表，与旧版远程媒体库加载逻辑一致。
      */
-    private suspend fun loadRemoteVideos(spUtil: SpUtil, item: MediaData): List<VideoData> {
+    private suspend fun loadRemoteVideos(
+        spUtil: SpUtil,
+        item: MediaData,
+        flatDirectories: Boolean
+    ): List<VideoData> {
         // Room3：源列表改为 source_data DAO 读取
         val sourceList = DatabaseManager.sourceDataDao.list()
         val storageId = LibraryCompat.effectiveStorageId(item, sourceList) ?: return emptyList()
@@ -231,18 +244,21 @@ object AutoPlayOnLaunch {
         val storage: IStorage = source.toStorage() ?: return emptyList()
         // 测试连接失败直接返回空
         if (!storage.testConnect()) return emptyList()
-        val videos = mutableListOf<VideoData>()
-        storage.listFile(item.path, false).collect { file ->
-            if (file.isFile && file.name.isVideo()) {
-                videos.add(VideoData().apply {
-                    name = file.name
-                    videoUrl = storage.fullPath(file.path)
-                    type = source.storageType()
-                    parentPath = file.path.substringBeforeLast("/").substringAfterLast("/")
-                    putToken(storage.getToken())
-                })
+        val files = if (flatDirectories) {
+            FlatFolderScanner.collectRemoteFiles(item.path) { path ->
+                storage.listFile(path, false).toList()
+            }
+        } else {
+            storage.listFile(item.path, false).toList().filter { it.isFile && it.name.isVideo() }
+        }
+        return files.filter { it.isFile && it.name.isVideo() }.map { file ->
+            VideoData().apply {
+                name = file.name
+                videoUrl = storage.fullPath(file.path)
+                type = source.storageType()
+                parentPath = file.path.substringBeforeLast("/").substringAfterLast("/")
+                putToken(storage.getToken())
             }
         }
-        return videos
     }
 }

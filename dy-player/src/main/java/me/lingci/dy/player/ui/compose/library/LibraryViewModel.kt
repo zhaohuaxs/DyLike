@@ -421,13 +421,22 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadCardVideos(card: MediaUiModel): List<VideoData> {
         val app = getApplication<Application>()
+        val sp = SpUtil(app)
         val mediaList = if (card.seriesKey.isBlank()) {
             listOfNotNull(mediaDao.getById(card.id))
         } else {
             mediaDao.listBySeriesKey(card.seriesKey)
         }
         return mediaList.flatMap { media ->
-            MediaVideoLoader.load(app, media, assignParentMediaId = true)
+            val shortMode = media.type == MediaLibType.LIKE ||
+                media.playMode == 1 ||
+                (media.playMode == 0 && !sp.longVideoMode)
+            MediaVideoLoader.load(
+                app,
+                media,
+                assignParentMediaId = true,
+                flatDirectories = shortMode
+            )
         }
     }
 
