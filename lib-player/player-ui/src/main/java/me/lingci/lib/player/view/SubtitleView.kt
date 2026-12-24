@@ -3,7 +3,9 @@ package me.lingci.lib.player.view
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
+import android.text.Layout
 import android.text.Spanned
+import android.text.StaticLayout
 import android.text.style.ForegroundColorSpan
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -37,7 +39,7 @@ class SubtitleView @JvmOverloads constructor(
     companion object {
         private const val DEFAULT_TEXT_SIZE_FRACTION = 0.0533f
         private const val DEFAULT_TEXT_SIZE_DP = 24f
-        private const val DEFAULT_BOTTOM_PADDING_FRACTION = 0.08f
+        const val DEFAULT_BOTTOM_PADDING_FRACTION = 0.08f
         private const val SUBTITLE_TRACE_PREPARE_TAG = "SubtitleTracePrepare"
         private const val SUBTITLE_GEOMETRY_TRACE_TAG = "SubtitleGeometryTrace"
         private const val SUBTITLE_TRACE_VISIBILITY_TAG = "SubtitleVisibilityTrace"
@@ -97,6 +99,8 @@ class SubtitleView @JvmOverloads constructor(
     private var subtitleScale = 1.0f
     private var autoShrinkFactor = 1.0f
     private var autoShrinkDirty = false
+    private var autoShrinkMaxLines = 1
+    private var autoShrinkMinFactor = 0.3f
     private val shrinkPaint = android.text.TextPaint()
 
     init {
@@ -150,10 +154,26 @@ class SubtitleView @JvmOverloads constructor(
         invalidate()
     }
 
+    /** 配置自动缩小策略：默认保持旧行为（单行、最低 0.3×）；竖屏短视频使用两行、6% 下限。 */
+    fun setAutoShrinkPolicy(maxLines: Int, minShrinkFactor: Float) {
+        val lines = maxLines.coerceAtLeast(1)
+        val minFactor = minShrinkFactor.coerceIn(0.05f, 1.0f)
+        if (autoShrinkMaxLines == lines && autoShrinkMinFactor == minFactor) return
+        autoShrinkMaxLines = lines
+        autoShrinkMinFactor = minFactor
+        markAutoShrinkDirty()
+    }
+
+    private fun markAutoShrinkDirty() {
+        autoShrinkDirty = true
+        invalidate()
+    }
+
     fun setTextSize(size: Float) {
+        if (defaultTextSizeType == SubtitleTextSizeType.ABSOLUTE && defaultTextSize == size) return
         defaultTextSizeType = SubtitleTextSizeType.ABSOLUTE
         defaultTextSize = size
-        invalidate()
+        markAutoShrinkDirty()
     }
 
     fun setTextColor(color: Int) {
@@ -163,7 +183,7 @@ class SubtitleView @JvmOverloads constructor(
 
     fun setTypeface(typeface: android.graphics.Typeface?) {
         style = style.copy(typeface = typeface)
-        invalidate()
+        markAutoShrinkDirty()
     }
 
     fun setEdgeColor(color: Int) {
@@ -172,7 +192,9 @@ class SubtitleView @JvmOverloads constructor(
     }
 
     fun setEdgeWidth(widthPx: Float) {
-        style = style.copy(edgeWidth = widthPx.coerceAtLeast(0f))
+        val clampedWidth = widthPx.coerceAtLeast(0f)
+        if (style.edgeWidth == clampedWidth) return
+        style = style.copy(edgeWidth = clampedWidth)
         invalidate()
     }
 
@@ -224,20 +246,25 @@ class SubtitleView @JvmOverloads constructor(
     }
 
     fun setBottomPaddingFraction(fraction: Float) {
-        bottomPaddingFraction = fraction.coerceIn(0f, 1f)
-        invalidate()
+        val clamped = fraction.coerceIn(0f, 1f)
+        if (bottomPaddingFraction == clamped) return
+        bottomPaddingFraction = clamped
+        markAutoShrinkDirty()
     }
 
     fun setLayoutBounds(left: Int, top: Int, right: Int, bottom: Int) {
-        // Bounds constrain cue placement without resizing the view; short-video uses this to dock
-        // subtitles above bottom controls.
-        layoutBounds = Rect(left, top, right, bottom)
-        invalidate()
+        // Bounds constrain cue placement without resizing the view; short-video uses this both
+        // for bottom-bar docking and for keeping captions inside the rendered video rectangle.
+        val newBounds = Rect(left, top, right, bottom)
+        if (layoutBounds == newBounds) return
+        layoutBounds = newBounds
+        markAutoShrinkDirty()
     }
 
     fun clearLayoutBounds() {
+        if (layoutBounds == null) return
         layoutBounds = null
-        invalidate()
+        markAutoShrinkDirty()
     }
 
     fun setDockMode(mode: Int) {
@@ -263,7 +290,7 @@ class SubtitleView @JvmOverloads constructor(
 
     fun setApplyEmbeddedFontSizes(apply: Boolean) {
         applyEmbeddedFontSizes = apply
-        invalidate()
+        markAutoShrinkDirty()
     }
 
     fun setApplyEmbeddedWindowColor(apply: Boolean) {
@@ -272,8 +299,10 @@ class SubtitleView @JvmOverloads constructor(
     }
 
     fun setSubtitleScale(scale: Float) {
-        subtitleScale = scale.coerceAtLeast(0.1f)
-        invalidate()
+        val newScale = scale.coerceAtLeast(0.1f)
+        if (newScale == subtitleScale) return
+        subtitleScale = newScale
+        markAutoShrinkDirty()
     }
 
     fun getSubtitleScale(): Float {
@@ -281,13 +310,15 @@ class SubtitleView @JvmOverloads constructor(
     }
 
     fun setFractionalTextSize(fractionOfHeight: Float, ignorePadding: Boolean = false) {
-        defaultTextSizeType = if (ignorePadding) {
+        val newType = if (ignorePadding) {
             SubtitleTextSizeType.FRACTIONAL_IGNORE_PADDING
         } else {
             SubtitleTextSizeType.FRACTIONAL
         }
+        if (defaultTextSizeType == newType && defaultTextSize == fractionOfHeight) return
+        defaultTextSizeType = newType
         defaultTextSize = fractionOfHeight
-        invalidate()
+        markAutoShrinkDirty()
     }
 
     fun setUserDefaultStyle() {
@@ -296,9 +327,11 @@ class SubtitleView @JvmOverloads constructor(
     }
 
     fun setUserDefaultTextSize() {
+        val newSize = DEFAULT_TEXT_SIZE_DP.dp * getUserCaptionFontScale()
+        if (defaultTextSizeType == SubtitleTextSizeType.ABSOLUTE && defaultTextSize == newSize) return
         defaultTextSizeType = SubtitleTextSizeType.ABSOLUTE
-        defaultTextSize = DEFAULT_TEXT_SIZE_DP.dp * getUserCaptionFontScale()
-        invalidate()
+        defaultTextSize = newSize
+        markAutoShrinkDirty()
     }
 
     private fun ensurePainterCount(cueCount: Int) {
@@ -310,6 +343,12 @@ class SubtitleView @JvmOverloads constructor(
     private fun updateUserCaptionPreferences() {
         setUserDefaultTextSize()
         style = style.mergeWith(getUserCaptionStyle())
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // 行盒宽度变化会影响“先换行、再缩字号”的判定，尺寸变化后必须重新计算。
+        autoShrinkDirty = true
     }
 
     override fun onDraw(canvas: android.graphics.Canvas) {
@@ -742,24 +781,69 @@ class SubtitleView @JvmOverloads constructor(
     }
 
     private fun computeAutoShrinkFactor(scaledTextSizePx: Float, left: Int, right: Int): Float {
-        // Safety shrink after user scaling so long single-line cues do not clip. It never enlarges
-        // text and intentionally avoids complex span/wrapping analysis.
+        // 先按当前字号在行盒内排版换行，只在超过最大行数时才缩小；竖屏短视频把下限设为 6%
+        // 字号（约 0.857×），横屏/长视频仍保持单行与 0.3× 下限。
         if (currentCues.isEmpty() || scaledTextSizePx <= 0f) {
             return 1.0f
         }
-        val availableWidth = (right - left).toFloat()
-        if (availableWidth <= 0f) {
+        val cueBoxWidth = right - left
+        if (cueBoxWidth <= 0) {
             return 1.0f
         }
-        shrinkPaint.textSize = scaledTextSizePx
-        val maxTextWidth = currentCues.maxOfOrNull { cue ->
-            val text = cue.text?.toString()?.replace("\r", "")?.trim()
-            if (text.isNullOrEmpty()) 0f else shrinkPaint.measureText(text)
-        } ?: 0f
-        if (maxTextWidth <= availableWidth) {
+        if (fitsAllCuesAtFactor(scaledTextSizePx, 1.0f, cueBoxWidth)) {
             return 1.0f
         }
-        return (availableWidth / maxTextWidth).coerceIn(0.3f, 1.0f)
+        val minFactor = autoShrinkMinFactor
+        if (!fitsAllCuesAtFactor(scaledTextSizePx, minFactor, cueBoxWidth)) {
+            return minFactor
+        }
+        var low = minFactor
+        var high = 1.0f
+        repeat(8) {
+            val mid = (low + high) / 2f
+            if (fitsAllCuesAtFactor(scaledTextSizePx, mid, cueBoxWidth)) {
+                low = mid
+            } else {
+                high = mid
+            }
+        }
+        return low
+    }
+
+    private fun fitsAllCuesAtFactor(baseTextSizePx: Float, factor: Float, cueBoxWidth: Int): Boolean {
+        val trialTextSizePx = baseTextSizePx * factor
+        val textPaddingX = (trialTextSizePx * SubtitlePainter.INNER_PADDING_RATIO + 0.5f).toInt()
+        val contentWidth = cueBoxWidth - textPaddingX * 2
+        if (contentWidth <= 0) {
+            return false
+        }
+        shrinkPaint.typeface = style.typeface
+        shrinkPaint.textSize = trialTextSizePx
+        for (cue in currentCues) {
+            if (cue.bitmap != null) continue
+            val text = cue.text ?: continue
+            if (text.isEmpty()) continue
+            if (!fitsAutoShrinkMaxLines(text, contentWidth)) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun fitsAutoShrinkMaxLines(text: CharSequence, contentWidth: Int): Boolean {
+        val plain = text.toString().replace("\r", "")
+        if (plain.isEmpty()) return true
+        val hasSpans = text is Spanned && text.getSpans(0, text.length, Any::class.java).isNotEmpty()
+        // 常见单行字幕先走 measureText 快路径；只有需要折行或带内嵌样式时才构建 StaticLayout。
+        if (!hasSpans && !plain.contains('\n') && shrinkPaint.measureText(plain) <= contentWidth) {
+            return true
+        }
+        val layout = StaticLayout.Builder
+            .obtain(text, 0, text.length, shrinkPaint, contentWidth)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(true)
+            .build()
+        return layout.lineCount <= autoShrinkMaxLines
     }
 
     private fun containsJapaneseKana(text: String): Boolean {

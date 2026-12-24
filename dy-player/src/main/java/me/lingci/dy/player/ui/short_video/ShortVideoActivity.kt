@@ -111,9 +111,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class ShortVideoActivity : BaseActivity() {
 
-    private val subtitleScaleNormal = 1.0f
-    private val subtitleScaleFullScreen = 1.2f
-
     companion object {
         private const val KEY_LIST = "list"
         private const val KEY_INDEX = "index"
@@ -935,7 +932,6 @@ class ShortVideoActivity : BaseActivity() {
             subtitleControlView = subtitleControlView,
             currentPosition = { mCurPos }
         )
-        subtitleControlView.setSubtitleScale(subtitleScaleNormal)
         mController.addControlComponent(subtitleControlView)
         mVideoView.setVideoController(mController)
         mVideoView.setEnableAudioFade(spUtil.audioFadeEnabled)
@@ -968,7 +964,6 @@ class ShortVideoActivity : BaseActivity() {
                 if (mVideoView !== targetView) return
                 when (playerState) {
                     VideoView.PLAYER_NORMAL -> {
-                        applySubtitleTextSizeForPlayerState(VideoView.PLAYER_NORMAL)
                         isUserScroll.set(false)
                         updateSubtitleDocking()
                         // 退出全屏后重新按设置应用方向策略：开关关闭时不能残留退出全屏写入的 PORTRAIT。
@@ -981,7 +976,6 @@ class ShortVideoActivity : BaseActivity() {
                     }
 
                     VideoView.PLAYER_FULL_SCREEN -> {
-                        applySubtitleTextSizeForPlayerState(VideoView.PLAYER_FULL_SCREEN)
                         isUserScroll.set(false)
                         isLandscape = true
                         updateSubtitleDocking()
@@ -2021,17 +2015,6 @@ class ShortVideoActivity : BaseActivity() {
         subtitleDockController.update()
     }
 
-    private fun applySubtitleTextSizeForPlayerState(playerState: Int) {
-        if (!::subtitleDockController.isInitialized) {
-            return
-        }
-        subtitleDockController.applyTextSizeForPlayerState(
-            playerState = playerState,
-            normalScale = subtitleScaleNormal,
-            fullScreenScale = subtitleScaleFullScreen
-        )
-    }
-
     private fun findCurrentShortVideoControlView(): ShortVideoControlView? {
         return findShortVideoControlViewByPosition(mCurPos)
     }
@@ -2334,12 +2317,7 @@ class ShortVideoActivity : BaseActivity() {
         if (!::mVideoView.isInitialized) {
             return
         }
-        val playerState = if (mVideoView.isFullScreen || newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            VideoView.PLAYER_FULL_SCREEN
-        } else {
-            VideoView.PLAYER_NORMAL
-        }
-        applySubtitleTextSizeForPlayerState(playerState)
+        // 字号与停靠几何统一由 SubtitleDockController 按渲染画面与播放状态重算。
         updateSubtitleDocking()
     }
 

@@ -22,7 +22,7 @@ import kotlin.math.max
 @SuppressLint("UseKtx", "ResourceType")
 internal class SubtitlePainter(context: Context) {
     companion object {
-        private const val INNER_PADDING_RATIO = 0.125f
+        const val INNER_PADDING_RATIO = 0.125f
         private const val SUBTITLE_TRACE_LAYOUT_TAG = "SubtitleTraceLayout"
         private const val SUBTITLE_TRACE_RENDER_COLOR_TAG = "SubtitleTraceRenderColor"
     }

@@ -15,6 +15,8 @@ import xyz.doikki.videoplayer.controller.ControlWrapper
 import xyz.doikki.videoplayer.controller.IControlComponent
 import me.lingci.lib.player.subtitle.SubtitleCueGroup
 import me.lingci.lib.player.subtitle.SubtitleCueListener
+import me.lingci.lib.player.view.SubtitleStyle
+import me.lingci.lib.player.view.SubtitleView
 import java.io.File
 
 /**
@@ -74,6 +76,37 @@ class SubtitleControlView : FrameLayout, IControlComponent, SubtitleCueListener 
 
     fun setSubtitleAbsoluteTextSize(sizeDp: Float) {
         binding.subtitleView.setTextSize(sizeDp.dp)
+    }
+
+    /** 直接以像素设置字号，供按渲染画面宽度换算的短视频字幕使用。 */
+    fun setSubtitleAbsoluteTextSizePx(sizePx: Float) {
+        binding.subtitleView.setTextSize(sizePx)
+    }
+
+    /** 恢复系统字幕默认字号（24dp × 系统字幕缩放）。 */
+    fun setSubtitleUserDefaultTextSize() {
+        binding.subtitleView.setUserDefaultTextSize()
+    }
+
+    fun setSubtitleEdgeWidthPx(widthPx: Float) {
+        binding.subtitleView.setEdgeWidth(widthPx)
+    }
+
+    fun setSubtitleDefaultEdgeWidth() {
+        binding.subtitleView.setEdgeWidthDp(SubtitleStyle.DEFAULT_EDGE_WIDTH_DP)
+    }
+
+    fun setSubtitleAutoShrinkPolicy(maxLines: Int, minShrinkFactor: Float) {
+        binding.subtitleView.setAutoShrinkPolicy(maxLines, minShrinkFactor)
+    }
+
+    /** 设置字幕底边距占宿主高度的比例；竖屏短视频置 0，避免与渲染画面 inset 重复叠加。 */
+    fun setSubtitleBottomPaddingFraction(fraction: Float) {
+        binding.subtitleView.setBottomPaddingFraction(fraction)
+    }
+
+    fun resetSubtitleBottomPaddingFraction() {
+        binding.subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
     }
 
     fun setSubtitleScale(scale: Float) {

@@ -2,10 +2,12 @@ package me.lingci.lib.player.mpv
 
 import android.content.Context
 import android.content.res.AssetFileDescriptor
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.preference.PreferenceManager
+import android.text.TextPaint
 import android.view.Surface
 import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
@@ -32,6 +34,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import me.lingci.lib.player.capability.PlayerCapabilities
 import me.lingci.lib.player.capability.PlayerCapabilityProvider
+import me.lingci.lib.player.capability.SubtitleLayoutCapability
+import me.lingci.lib.player.capability.SubtitleLayoutSpec
 import me.lingci.lib.player.chapter.ChapterController
 import me.lingci.lib.player.chapter.ChapterNode
 import me.lingci.lib.player.chapter.ChapterProvider
@@ -64,6 +68,7 @@ import kotlin.collections.find
 class MpvMediaPlayer(context: Context) : AbstractPlayer(),
     MPV.EventObserver,
     PlayerCapabilityProvider,
+    SubtitleLayoutCapability,
     MediaTrackProvider,
     MediaTrackController,
     ExternalTrackController,
@@ -72,6 +77,39 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
     MediaInfoProviderOwner {
 
     val mpv = MPV()
+
+    /** 首次覆写字幕几何前保存的后端原值，用于离开竖屏短视频规则时恢复。 */
+    private var savedSubtitleOptions: SavedSubtitleOptions? = null
+
+    private data class SavedSubtitleOptions(
+        val fontSize: String?,
+        val pos: String?,
+        val marginX: String?,
+        val marginY: String?,
+    )
+
+    /** 当前生效的字幕几何以及基于当前字幕文本的自动压缩状态。 */
+    private data class AppliedSubtitleLayout(
+        val baseFontSizePx: Float,
+        val minFontSizePx: Float,
+        val captionBoxWidthPx: Float,
+        val maxLines: Int,
+        val baseFontUnits: Float,
+    )
+
+    private var activeSubtitleLayout: AppliedSubtitleLayout? = null
+    private var lastObservedSubtitleText: String = ""
+    /** 上一次真正写入 mpv 的 sub-font-size 文本，避免高频 sub-text 变化时重复设置同一值。 */
+    private var lastAppliedSubtitleFontSize: String? = null
+    // MPV 纯文本字幕使用应用私有目录的 subfont.ttf，按同一字体测量行宽才能与渲染结果对齐。
+    private val subtitleShrinkPaint: TextPaint by lazy {
+        val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG)
+        val fontFile = java.io.File(appContext.filesDir, "subfont.ttf")
+        paint.typeface = runCatching {
+            if (fontFile.isFile) Typeface.createFromFile(fontFile) else Typeface.SANS_SERIF
+        }.getOrDefault(Typeface.SANS_SERIF)
+        paint
+    }
     
     private var playerSupervisorJob = SupervisorJob()
     var playerScopeMain = CoroutineScope(Dispatchers.Main + playerSupervisorJob)
@@ -723,6 +761,160 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
             supportsScreenshot = true
         )
     }
+
+    /**
+     * MPV 自带 OSD/libass 字幕渲染，不经过 SubtitleView；竖屏短视频的字幕几何需换算成 MPV 选项。
+     *
+     * MPV 的 `sub-font-size` / `sub-margin-*` 以缩放像素计：窗口高度 720 为基准，
+     * 且纯文本字幕样式按 0.75 倍字号渲染，因此实际像素/单位 = 宿主高度 / 960。
+     * `sub-pos` 为宿主高度百分比，`sub-margin-y=0` 时字幕块底边落在 `sub-pos% × 宿主高度`。
+     */
+    override fun applySubtitleLayout(layout: SubtitleLayoutSpec) {
+        if (isReleasing || isReleased || isNativeDestroyed || !isMpvInitialized) return
+        if (layout.hostWidthPx <= 0 || layout.hostHeightPx <= 0 || layout.fontSizePx <= 0f) return
+        val scale = layout.hostHeightPx / 960f
+        if (scale <= 0f) return
+        val fontSizeUnits = layout.fontSizePx / scale
+        val sideMarginPx = ((layout.hostWidthPx - layout.captionBoxWidthPx) / 2f).coerceAtLeast(0f)
+        // sub-margin-x / sub-margin-y 只接受整数缩放像素（小数会被 MPV 拒绝）。
+        val marginXUnits = (sideMarginPx / scale).roundToInt().coerceAtLeast(0)
+        val subPosPercent = (layout.captionBottomPx / layout.hostHeightPx * 100f).coerceIn(0f, 100f)
+        val applied = AppliedSubtitleLayout(
+            baseFontSizePx = layout.fontSizePx,
+            minFontSizePx = layout.minFontSizePx.coerceIn(0.01f, layout.fontSizePx),
+            captionBoxWidthPx = layout.captionBoxWidthPx,
+            maxLines = layout.maxLines.coerceAtLeast(1),
+            baseFontUnits = fontSizeUnits
+        )
+        val currentText = runCatching { mpv.getPropertyString("sub-text") }.getOrNull().orEmpty()
+        val shrinkFactor = computeSubtitleShrinkFactor(currentText, applied)
+        val effectiveFontUnits = fontSizeUnits * shrinkFactor
+        try {
+            if (savedSubtitleOptions == null) {
+                savedSubtitleOptions = SavedSubtitleOptions(
+                    fontSize = runCatching { mpv.getPropertyString("sub-font-size") }.getOrNull(),
+                    pos = runCatching { mpv.getPropertyString("sub-pos") }.getOrNull(),
+                    marginX = runCatching { mpv.getPropertyString("sub-margin-x") }.getOrNull(),
+                    marginY = runCatching { mpv.getPropertyString("sub-margin-y") }.getOrNull(),
+                )
+            }
+            activeSubtitleLayout = applied
+            lastObservedSubtitleText = currentText
+            writeSubtitleFontSize(effectiveFontUnits)
+            mpv.setPropertyString("sub-margin-x", marginXUnits.toString())
+            mpv.setPropertyString("sub-margin-y", "0")
+            mpv.setPropertyString("sub-pos", formatMpvDecimal(subPosPercent))
+            Log.d(
+                "MpvMediaPlayer",
+                "applySubtitleLayout host=${layout.hostWidthPx}x${layout.hostHeightPx}",
+                "fontSizePx=${layout.fontSizePx} fontSizeUnits=$fontSizeUnits",
+                "marginXUnits=$marginXUnits subPos=$subPosPercent",
+                "maxLines=${layout.maxLines} minFontPx=${applied.minFontSizePx}",
+                "shrinkFactor=$shrinkFactor effectiveUnits=$effectiveFontUnits",
+                "saved=${savedSubtitleOptions}"
+            )
+        } catch (e: Exception) {
+            L.e("MpvMediaPlayer applySubtitleLayout failed: ${e.message}")
+        }
+    }
+
+    override fun clearSubtitleLayout() {
+        val saved = savedSubtitleOptions ?: return
+        savedSubtitleOptions = null
+        activeSubtitleLayout = null
+        lastObservedSubtitleText = ""
+        lastAppliedSubtitleFontSize = null
+        if (isReleasing || isReleased || isNativeDestroyed || !isMpvInitialized) return
+        try {
+            restoreSubtitleOption("sub-font-size", saved.fontSize)
+            restoreSubtitleOption("sub-pos", saved.pos)
+            restoreSubtitleOption("sub-margin-x", saved.marginX)
+            restoreSubtitleOption("sub-margin-y", saved.marginY)
+            Log.d("MpvMediaPlayer", "clearSubtitleLayout restored=$saved")
+        } catch (e: Exception) {
+            L.e("MpvMediaPlayer clearSubtitleLayout failed: ${e.message}")
+        }
+    }
+
+    /** MPV 内部 OSD 不支持按 cue 自动压缩；监听当前字幕文本，按同一行宽规则动态收缩字号。 */
+    private fun onSubtitleTextChanged(text: String) {
+        lastObservedSubtitleText = text
+        val layout = activeSubtitleLayout ?: return
+        if (isReleasing || isReleased || isNativeDestroyed || !isMpvInitialized) return
+        val factor = computeSubtitleShrinkFactor(text, layout)
+        try {
+            writeSubtitleFontSize(layout.baseFontUnits * factor)
+            Log.d(
+                "MpvMediaPlayer",
+                "subtitleTextShrink len=${text.length} factor=$factor",
+                "fontSizeUnits=${layout.baseFontUnits * factor} text=${text.take(24)}"
+            )
+        } catch (e: Exception) {
+            L.e("MpvMediaPlayer subtitleTextShrink failed: ${e.message}")
+        }
+    }
+
+    /**
+     * 与 SubtitleView 的“先换行、超过最大行数再缩到下限”规则保持一致：
+     * 按原始字号最多排 [AppliedSubtitleLayout.maxLines] 行，放不下则二分查找最小缩放倍率。
+     */
+    private fun computeSubtitleShrinkFactor(text: String, layout: AppliedSubtitleLayout): Float {
+        if (layout.maxLines <= 1 || text.isEmpty()) return 1f
+        val minFactor = (layout.minFontSizePx / layout.baseFontSizePx).coerceIn(0.05f, 1f)
+        if (minFactor >= 1f) return 1f
+        val paint = subtitleShrinkPaint
+        fun fits(factor: Float): Boolean {
+            val trialSize = layout.baseFontSizePx * factor
+            if (trialSize <= 0f) return false
+            paint.textSize = trialSize
+            val contentWidth = layout.captionBoxWidthPx - 2f * (trialSize * 0.125f + 0.5f)
+            if (contentWidth <= 0f) return false
+            var lines = 0
+            for (paragraph in text.replace("\r", "").split('\n')) {
+                if (paragraph.isEmpty()) {
+                    lines++
+                    if (lines > layout.maxLines) return false
+                    continue
+                }
+                var start = 0
+                while (start < paragraph.length) {
+                    val count = paint.breakText(
+                        paragraph, start, paragraph.length, true, contentWidth, null
+                    )
+                    if (count <= 0) return false
+                    start += count
+                    lines++
+                    if (lines > layout.maxLines) return false
+                }
+            }
+            return lines <= layout.maxLines
+        }
+        if (fits(1f)) return 1f
+        if (!fits(minFactor)) return minFactor
+        var low = minFactor
+        var high = 1f
+        repeat(8) {
+            val mid = (low + high) / 2f
+            if (fits(mid)) low = mid else high = mid
+        }
+        return low
+    }
+
+    /** 仅在字号实际变化时写 `sub-font-size`，避免字幕高频刷新时反复触发 libass 重排。 */
+    private fun writeSubtitleFontSize(units: Float) {
+        val formatted = formatMpvDecimal(units)
+        if (formatted == lastAppliedSubtitleFontSize) return
+        mpv.setPropertyString("sub-font-size", formatted)
+        lastAppliedSubtitleFontSize = formatted
+    }
+
+    private fun restoreSubtitleOption(name: String, value: String?) {
+        if (value.isNullOrBlank()) return
+        mpv.setPropertyString(name, value)
+    }
+
+    private fun formatMpvDecimal(value: Float): String =
+        java.util.Locale.US.let { locale -> String.format(locale, "%.3f", value) }
 
     private fun notifyMediaTracksChanged() {
         playerScopeMain.launch {
@@ -1667,6 +1859,9 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
         if (isReleasing || isReleased || isNativeDestroyed) return
         psc.update(property, value)
         L.d("String property changed: $property = $value")
+        if (property == "sub-text") {
+            onSubtitleTextChanged(value)
+        }
     }
 
     override fun eventProperty(property: String, value: Double) {
@@ -1854,7 +2049,9 @@ class MpvMediaPlayer(context: Context) : AbstractPlayer(),
                 "loop-playlist" to MPV.mpvFormat.MPV_FORMAT_STRING,
                 "loop-file" to MPV.mpvFormat.MPV_FORMAT_STRING,
                 "shuffle" to MPV.mpvFormat.MPV_FORMAT_FLAG,
-                "hwdec-current" to MPV.mpvFormat.MPV_FORMAT_STRING
+                "hwdec-current" to MPV.mpvFormat.MPV_FORMAT_STRING,
+                // 当前字幕文本（去除 ASS 标签），用于 MPV 内部渲染字幕按行宽动态压缩字号。
+                "sub-text" to MPV.mpvFormat.MPV_FORMAT_STRING
             )
             props.forEach { (k, v) ->
                 mpv.observeProperty(k, v)
