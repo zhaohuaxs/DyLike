@@ -10,10 +10,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import me.lingci.dy.player.cache.ProgressManagerImpl
 import me.lingci.dy.player.migrate.MigrationChecker
+import me.lingci.dy.player.ui.compose.theme.BrandHue
+import me.lingci.dy.player.ui.compose.theme.ThemeMode
+import me.lingci.dy.player.ui.compose.theme.dyLikeStandaloneScheme
 import me.lingci.dy.player.util.PlayingListStore
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.lib.base.crash.AppExceptionHandler
 import me.lingci.lib.base.util.Log
+import me.lingci.lib.compose.fileselect.FilePickerTheme
 import me.lingci.lib.dm.view.util.XmlConverter
 import me.lingci.lib.dm.view.util.XmlParseMode
 import me.lingci.lib.player.exo.CustomExoMediaPlayerFactory
@@ -52,12 +56,27 @@ internal class PlayerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         appContext = applicationContext
+        initFilePickerTheme()
         initXmlParser()
         initDkPlayer()
         initCrash()
         migrateLegacyNeuralSuperResolution()
         publishShortcuts()
         checkMigration()
+    }
+
+    /**
+     * 文件选择页（lib-compose 的独立 Activity）跟随应用内主题：
+     * 每次打开时读取三态模式 / 品牌色 / 动态取色，构造与 DyLikeTheme 相同的配色。
+     * 放 Application 而不是 Composable：进程重建后可能直接恢复到文件选择页，此时宿主 Compose 树尚未创建。
+     */
+    private fun initFilePickerTheme() {
+        FilePickerTheme.provider = { context ->
+            val sp = SpUtil(context)
+            val mode = ThemeMode.entries.getOrElse(sp.themeMode) { ThemeMode.System }
+            val brand = BrandHue.entries.getOrElse(sp.brandHue) { BrandHue.Purple }
+            dyLikeStandaloneScheme(context, mode, brand, sp.dynamicColor)
+        }
     }
 
     /** 注册桌面图标长按快捷方式（自动播放 / 播放历史） */

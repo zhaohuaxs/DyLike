@@ -6,7 +6,7 @@
             android:name=".fileselect.FileSelectorActivity"
             android:exported="false"
             android:label="@string/file_picker_title"
-            android:configChanges="orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode" />
+            android:configChanges="orientation|keyboardHidden|navigation|keyboard|screenSize|locale|smallestScreenSize|screenLayout" />
     </application>
 
 </manifest>

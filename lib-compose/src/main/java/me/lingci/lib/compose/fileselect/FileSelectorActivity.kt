@@ -4,13 +4,26 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.res.Resources
+import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultLauncher
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -157,7 +170,19 @@ class FileSelectorActivity : ComponentActivity() {
         val store = SpFavorites(this)
 
         setContent {
-            MaterialTheme {
+            val context = LocalContext.current
+            val systemDark = isSystemInDarkTheme()
+            // 宿主注入的方案优先（dy-player 的三态主题/品牌色/动态取色、dm-tool 的跟随系统主题）；
+            // 未注入或返回 null 时跟随系统深浅色，使用 Material3 默认配色。
+            val colorScheme = remember(systemDark) {
+                FilePickerTheme.provider?.invoke(context.applicationContext)
+            } ?: if (systemDark) darkColorScheme() else lightColorScheme()
+            val dark = colorScheme.background.luminance() < 0.5f
+            val view = LocalView.current
+            SideEffect {
+                applySystemBarAppearance(window, view, colorScheme, dark)
+            }
+            MaterialTheme(colorScheme = colorScheme) {
                 val vm: FilePickerViewModel = viewModel(
                     factory = remember {
                         viewModelFactory {
@@ -183,6 +208,31 @@ class FileSelectorActivity : ComponentActivity() {
                 onBackAction?.invoke() ?: finish()
             }
         })
+    }
+
+    /**
+     * 该 Activity 不走 edge-to-edge：按当前配色同步系统栏底色与图标明暗。
+     * 否则在「应用内主题与系统深浅不一致」时会残留系统主题对应的旧系统栏配色。
+     * 状态栏底色与 TopAppBar 容器色（MaterialTheme.colorScheme.surface）保持一致，
+     * 避免状态栏与工具栏之间出现色差接缝；导航栏贴内容区底部，沿用页面背景色。
+     */
+    @Suppress("DEPRECATION")
+    private fun applySystemBarAppearance(
+        window: Window,
+        view: View,
+        colorScheme: ColorScheme,
+        dark: Boolean,
+    ) {
+        window.statusBarColor = colorScheme.surface.toArgb()
+        window.navigationBarColor = colorScheme.background.toArgb()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
     }
 
     private fun finishWith(paths: List<String>, folderMode: Boolean) {

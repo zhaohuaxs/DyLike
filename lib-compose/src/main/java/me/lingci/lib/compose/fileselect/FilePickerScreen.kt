@@ -25,7 +25,8 @@ import me.lingci.lib.compose.R
 
 /**
  * 无状态文件选择页：只渲染 UiState 并把操作转成回调。
- * 主题走 MaterialTheme.colorScheme，作为基础库不依赖任何 app 模块的自定义主题。
+ * 主题走 MaterialTheme.colorScheme（由 FileSelectorActivity 按注入方案或系统深浅提供），
+ * 作为基础库不依赖任何 app 模块的自定义主题。
  */
 @Composable
 internal fun FilePickerScreen(

@@ -3,8 +3,10 @@ package me.lingci.lib.compose.fileselect
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 
 @Preview(name = "文件选择-内容")
+@PreviewLightDark
 @Composable
 private fun FilePickerContentPreview() {
     MaterialTheme {
@@ -51,6 +53,7 @@ private fun FilePickerContentPreview() {
 }
 
 @Preview(name = "文件选择-空")
+@PreviewLightDark
 @Composable
 private fun FilePickerEmptyPreview() {
     MaterialTheme {
@@ -71,6 +74,7 @@ private fun FilePickerEmptyPreview() {
 }
 
 @Preview(name = "文件选择-加载")
+@PreviewLightDark
 @Composable
 private fun FilePickerLoadingPreview() {
     MaterialTheme {

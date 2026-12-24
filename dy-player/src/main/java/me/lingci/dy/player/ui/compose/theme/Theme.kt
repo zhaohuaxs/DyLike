@@ -3,6 +3,7 @@ package me.lingci.dy.player.ui.compose.theme
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.os.Build
 import android.view.View
 import android.view.Window
@@ -90,7 +91,39 @@ fun DyLikeTheme(
     }
 }
 
-private fun dyLikeScheme(c: DyLikeColors): ColorScheme {
+/**
+ * 非 Compose 环境解析主题模式对应的深浅：供独立 Activity（如 lib-compose 文件选择页）使用。
+ * 与 [DyLikeTheme] 的 `mode -> dark` 判断保持同一语义。
+ */
+internal fun resolveDyLikeDark(context: Context, mode: ThemeMode): Boolean = when (mode) {
+    ThemeMode.System ->
+        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    ThemeMode.Light -> false
+    ThemeMode.Dark -> true
+}
+
+/**
+ * 给独立 Activity 构造与 [DyLikeTheme] 一致的配色（三态模式 + 品牌色 + 动态取色），
+ * 经 lib-compose 的 FilePickerTheme.provider 注入，保证文件选择页与应用内主题统一。
+ */
+fun dyLikeStandaloneScheme(
+    context: Context,
+    mode: ThemeMode,
+    brand: BrandHue,
+    dynamicColor: Boolean,
+): ColorScheme {
+    val dark = resolveDyLikeDark(context, mode)
+    val dynamicScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        null
+    }
+    val colors = dyLikeColors(dark, brand, dynamicScheme?.primary, dynamicScheme?.onPrimary)
+    return dyLikeScheme(colors)
+}
+
+internal fun dyLikeScheme(c: DyLikeColors): ColorScheme {
     val base = if (c.dark) darkColorScheme() else lightColorScheme()
     val accentContainer = if (c.dark) {
         lerp(c.surfaceRaised, c.accent, .16f)
