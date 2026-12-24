@@ -47,7 +47,6 @@ danmaku = '0.9.25'
 danmaku-fix = 'v0.9.26'
 jsoup = '1.10.2'
 protobuf-java = '3.21.9'
-opencc4j = '1.7.2'
 bugly = '4.1.9.3'
 junit = '4.13.2'
 kxml2 = '2.3.0'
@@ -133,7 +132,6 @@ danmaku = { module = "com.github.ctiao:DanmakuFlameMaster", version.ref = "danma
 danmaku-fix = { module = "com.github.boxtm66.Danmaku:DanmakuFlameMaster", version.ref = "danmaku-fix" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "protobuf-java" }
-opencc4j = { module = "com.github.houbb:opencc4j", version.ref = "opencc4j" }
 bugly = { module = "com.tencent.bugly:crashreport", version.ref = "bugly" }
 preference = { group = "androidx.preference", name = "preference", version.ref = "preference" }
 zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
