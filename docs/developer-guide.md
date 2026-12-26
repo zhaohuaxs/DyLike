@@ -1,6 +1,6 @@
 # DyLike 开发者指南
 
-本文面向继续开发 `DyLike` / `dy-player` 的开发者。当前版本 `0.3.0`（versionCode `30`），应用入口为 Compose 首页。
+本文面向继续开发 `DyLike` / `dy-player` 的开发者。当前版本 `0.3.1`（versionCode `31`），应用入口为 Compose 首页。
 
 ## 仓库结构
 
@@ -58,6 +58,7 @@ Compose 页面集中在 `ui/compose/` 下，按 `library`、`sources`、`me`、`
 - 版本更新弹窗已迁移到 Compose：`ui/compose/components/VersionUpdateDialog.kt`；`AppUpdateOnLaunch` 只保留检查、节流与触发弹窗的逻辑，旧 `VersionDialog`/`dialog_verison.xml` 已删除
 - `PlaybackService` 通知在没有来源 Activity 时以 `MainComposeActivity` 兜底
 - `SpUtil.launchComposeHome` 已移除；备份恢复会忽略旧数据里的该字段
+- 快捷入口：`util/AppShortcuts.kt` 在启动时注册动态桌面快捷方式（自动播放 / 播放历史），`service/AutoPlayTileService.kt` 提供快速设置磁贴；两者发出的一次性 action 由 `MainComposeActivity` 消费一次
 
 ## 播放架构
 
@@ -95,7 +96,9 @@ BaseVideoController → GestureVideoController
 
 长视频与短视频可以分别选择内核（Exo / MPV）。SMB 在 MPV 内核下通过 `MpvMediaPlayer` 的本地 HTTP 桥接读取；选择 Exo 或桥接不可用时会回退到 Exo 的 SMB 数据源。
 
-MPV 的渲染视图在设置里可选 Surface / Texture，两者都由 player-mpv 自有实现且保持容器尺寸，画面比例与旋转统一交给 MPV；Texture 模式在 Surface 尺寸变化时会把 `android-surface-size` 同步给 MPV 并重绑 Surface。
+MPV 的渲染视图在设置里可选 Surface / Texture，两者都由 player-mpv 自有实现且保持容器尺寸，画面比例与旋转统一交给 MPV；Texture 模式在 Surface 尺寸变化时会把 `android-surface-size` 同步给 MPV 并重绑 Surface。模式保存在 `MpvRenderMode`（`mpvRenderMode` 偏好键），旧布尔键 `labMpvSpecialRender` 首次读取时一次性迁移。
+
+外挂字幕与音轨统一由 `ExternalSubtitleLoader` 处理；`player-mpv` 通过 `lib-player/player-mpv/.../mpv/smb/ExternalTrackBridgeRegistry.kt` 管理桥接，Exo 通过 `CustomExoMediaPlayer.attachExternalAudio()` 合并音轨并在下一次 `onTracksChanged` 选中新轨道。
 
 ## 弹幕与字幕
 
@@ -105,7 +108,9 @@ MPV 的渲染视图在设置里可选 Surface / Texture，两者都由 player-mp
 - 播放器侧组件：`lib-player/player-ui/.../widget/component/DanmakuControlView.kt`
 - 绑定与匹配：`dy-player/.../ui/danmaku_binding/`
 - 字幕：`lib-player/player-ui/.../view/SubtitleView.kt`、`lib-player/player-ui/.../widget/component/SubtitleControlView.kt`
-- 外挂字幕：`dy-player/.../util/ExternalSubtitleLoader.kt`
+- 外挂字幕与音轨：`dy-player/.../util/ExternalSubtitleLoader.kt`、`TrackPanelControlView.kt`
+- 字幕排版：`lib-player/dkplayer-java/.../capability/PlayerCapabilities.kt` 的 `SubtitleLayoutCapability` / `SubtitleLayoutSpec`、`dy-player/.../ui/short_video/ShortVideoSubtitleSizing.kt`
+- 远程弹幕缓存：`dy-player/.../util/RemoteDmCache.kt`（`DmTrack` 记录 `remoteStorageId` / `remotePath`，本地路径仅作可重建缓存）
 
 ## 数据层
 
@@ -132,8 +137,8 @@ MPV 的渲染视图在设置里可选 Surface / Texture，两者都由 player-mp
 当前 `dy-player`：
 
 - `applicationId`：`me.lingci.dy.player`
-- `versionName`：`0.3.0`
-- `versionCode`：`30`
+- `versionName`：`0.3.1`
+- `versionCode`：`31`
 
 `beta` flavor 会追加 `.debug` 包名后缀和 `-d` 版本后缀，可与正式包共存。
 
@@ -154,7 +159,7 @@ MPV 的渲染视图在设置里可选 Surface / Texture，两者都由 player-mp
 
 ```text
 dy-player/build/outputs/apk/prod/release/
-├─ DyLike-arm64-v8a-v0.3.0-release.apk
+├─ DyLike-arm64-v8a-v0.3.1-release.apk
 ├─ dy-player-prod-universal-release.apk
 └─ output-metadata.json
 ```
@@ -183,13 +188,14 @@ Release 签名从环境变量读取：
 
 ## 测试与回归重点
 
-当前 JVM 单元测试位于 `dy-player/src/test/java/`，覆盖：
+JVM 单元测试分布在各模块的 `src/test`：
 
-- 播放请求标识与播放源解析
-- 旧数据迁移
-- Compose 媒体库分页与选择裁剪
-- 资源凭据归一
-- 弹幕匹配、HTML 文本、播放列表编解码、系列键
+- `dy-player`：播放请求标识与播放源解析、后台播放状态机、旧数据迁移、Compose 媒体库分页/选择裁剪/恢复键/缩略图比例、批量重命名、资源凭据归一、弹幕绑定与匹配、首帧模糊、短视频方向策略与字幕尺寸、扁平目录扫描、短标题格式化、HTML 文本、播放列表编解码、系列键
+- `lib-dm/dm-view`：ASS 边距换算、B 站 XML 解析、XML 清洗/转换/合并
+- `lib-base`：SMB 认证上下文与可拖动流、MD5、文件名比较
+- `lib-player/dkplayer-java`：音频焦点恢复策略
+- `lib-player/player-mpv`：外部音轨/字幕桥接注册表、HTTP Range、SMB 桥接服务
+- `lib-common/comm-archive`：压缩包文件名编码修复
 
 没有 `androidTest` 源码，播放器与 UI 仍以真机回归为主。涉及播放器修改时至少覆盖：
 
@@ -201,13 +207,13 @@ Release 签名从环境变量读取：
 ## 已知技术债与风险
 
 - **未使用资源**：旧页面删除后仍可能残留少量字符串/图标，继续用 lint 的 `UnusedResources` 清单清理，不要直接靠猜删资源
-- **大文件**：`LongVideoActivity` 约 2300 行、`ShortVideoActivity` 约 1900 行，播放会话、字幕、弹幕、历史逻辑混在 Activity 内，后续可抽 `PlayerSessionHost`
+- **大文件**：`LongVideoActivity` 约 2500 行、`ShortVideoActivity` 约 2400 行，播放会话、字幕、弹幕、历史逻辑混在 Activity 内，后续可抽 `PlayerSessionHost`
 - **单例并发**：`DatabaseManager` 的 Room 单例只有 `@Volatile`，没有同步保护，首次并发访问可能创建多个数据库实例
 - **质量门禁**：`lint` 配置为 `abortOnError = false`、`checkReleaseBuilds = false`，没有 detekt/ktlint，重复代码与超长方法不会被 CI 拦截
 - **安全基线**：WebDAV 当前对任意证书信任并跳过主机名校验；`allowBackup = true` 且 Room 中密码以明文存储；全局允许明文 HTTP
 - **targetSdk 28**：依赖 legacy storage 与 `requestLegacyExternalStorage`，只适合 GitHub 侧载；上架 Google Play 需要单独升级并迁移存储权限模型
 - **MPV 遗留**：缓冲百分比兜底量纲、章节回调线程、init 后 `setOption` 返回值被忽略等问题仍待处理
-- **文件选择器**：dy-player 使用 `lib-compose` 的 `FileSelectorActivity`；`lib-base` 同名旧实现仍被 `app-test`/`dm-tool` 使用，迁移这两个模块前不要删除
+- **文件选择器**：dy-player 使用 `lib-compose` 的 `FileSelectorActivity`；`lib-base` 同名旧实现已无调用方（app-test/dm-tool 均已 Compose 化），可按需清理
 
 ## 参与开发
 

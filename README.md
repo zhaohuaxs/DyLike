@@ -2,7 +2,7 @@
 
 `DyLike` 是一个 Android 多模块视频播放器，应用入口为 `dy-player`（包名 `me.lingci.dy.player`）。应用使用 Compose 首页。
 
-- 当前版本：`0.3.0`（versionCode `30`）
+- 当前版本：`0.3.1`（versionCode `31`）
 - 系统要求：Android 7.0（API 24）及以上
 - 正式包架构：`arm64-v8a`
 - 项目主页及下载链接：https://zhaohuaxs.github.io/dy-like.html
@@ -31,7 +31,7 @@
 ./gradlew :dy-player:testProdDebugUnitTest
 ```
 
-正式包输出在 `dy-player/build/outputs/apk/prod/release/`，文件名形如 `DyLike-arm64-v8a-v0.3.0-release.apk`。
+正式包输出在 `dy-player/build/outputs/apk/prod/release/`，文件名形如 `DyLike-arm64-v8a-v0.3.1-release.apk`。
 
 Release 签名通过环境变量注入，未配置时会回退到 debug 签名，发布前必须确认产物证书：
 
