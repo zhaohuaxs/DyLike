@@ -690,6 +690,48 @@
     <string name="about_pending">等待后续添加</string>
     <string name="about_qq_missing">未安装手Q或安装的版本不支持</string>
     <string name="about_section_info">应用信息</string>
+    <string name="about_check_update">检查更新</string>
+    <string name="about_check_update_action">立即检查</string>
+    <string name="about_check_update_checking">检查中…</string>
+    <string name="about_check_update_latest">已是最新</string>
+
+    <!-- 应用更新（GitHub Releases） -->
+    <string name="update_up_to_date">当前已是最新版本</string>
+    <string name="update_available_title">发现新版本 %1$s</string>
+    <string name="update_available_meta">当前版本 %1$s</string>
+    <string name="update_available_meta_with_size">当前版本 %1$s · 安装包大小 %2$s</string>
+    <string name="update_no_notes">暂无更新说明</string>
+    <string name="update_open_in_browser_link">在浏览器中查看 / 手动下载</string>
+    <string name="update_action_download_install">下载并安装</string>
+    <string name="update_action_later">稍后再说</string>
+    <string name="update_action_close">关闭</string>
+    <string name="update_action_open_browser">浏览器打开</string>
+    <string name="update_downloading_title">正在下载 %1$s</string>
+    <string name="update_verifying_title">正在校验 %1$s</string>
+    <string name="update_verifying_desc">正在校验安装包完整性…</string>
+    <string name="update_action_cancel_download">取消下载</string>
+    <string name="update_action_retry_download">重试下载</string>
+    <string name="update_compat_warning_title">安装前数据安全提醒</string>
+    <string name="update_compat_signature_mismatch">新版本与当前应用的签名证书不一致，直接覆盖安装会失败；若卸载重装，本地配置数据将会丢失。建议先备份配置数据，备份文件将保存至 Download/DyLike 目录。</string>
+    <string name="update_compat_package_mismatch">新版本包名（%2$s）与当前应用包名（%1$s）不同，安装后将作为独立应用存在，不会自动共享现有配置数据。建议先备份配置数据，以便在新版本中导入恢复。</string>
+    <string name="update_compat_downgrade">新版本版本号（%2$d）低于当前已安装版本（%1$d），Android 系统通常不允许直接降级覆盖安装。建议先备份配置数据。</string>
+    <string name="update_compat_inspect_failed">无法校验安装包签名或版本信息（%1$s），为避免覆盖安装异常，建议先备份配置数据。</string>
+    <string name="update_action_backup_now">立即备份配置数据</string>
+    <string name="update_action_continue_install">仍要继续安装</string>
+    <string name="update_permission_title">需要安装未知应用权限</string>
+    <string name="update_permission_desc">请在系统设置中开启「允许来自此来源的应用」，返回后将自动继续安装新版本。</string>
+    <string name="update_action_open_settings">前往开启</string>
+    <string name="update_error_check_title">检查更新失败</string>
+    <string name="update_error_download_title">下载更新失败</string>
+    <string name="update_error_network">无法连接 GitHub，请检查网络后重试，或点击下方按钮在浏览器中打开。</string>
+    <string name="update_error_rate_limited">GitHub API 请求过于频繁，请稍后再试，或直接前往浏览器查看。</string>
+    <string name="update_error_http">请求 GitHub 发布信息失败，请稍后重试。</string>
+    <string name="update_error_parse">解析版本信息失败，请尝试在浏览器中查看。</string>
+    <string name="update_error_download">下载安装包失败，请重试或在浏览器中手动下载。</string>
+    <string name="update_error_checksum">安装包 SHA-256 校验未通过，文件可能已损坏，请重新下载。</string>
+    <string name="update_error_no_asset">该版本未找到可用的 APK 安装包，请前往浏览器查看。</string>
+    <string name="update_browser_open_failed">无法打开浏览器</string>
+    <string name="update_install_launch_failed">无法拉起系统安装器</string>
 
     <!-- 桌面图标 -->
     <string name="icon_title">桌面图标</string>
