@@ -1,6 +1,8 @@
 package me.lingci.dy.player.ui.compose.about
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +31,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import me.lingci.dy.player.BuildConfig
 import me.lingci.dy.player.R
 import me.lingci.dy.player.ui.compose.components.AppIconButton
@@ -38,25 +47,72 @@ import me.lingci.dy.player.ui.compose.theme.DyLikeTheme
 import me.lingci.dy.player.ui.compose.theme.DyLikeType
 import me.lingci.dy.player.ui.compose.theme.LocalDyLikeColors
 import me.lingci.dy.player.ui.compose.theme.ThemeMode
+import me.lingci.dy.player.update.GithubReleaseUpdater
 import me.lingci.lib.base.util.ToastUtil
 
 /** QQ 群 key（由官网生成），与旧版关于页保持一致 */
 private const val QQ_GROUP_KEY = "QB6v-ccuzZgQe2jErJwcjEw_OXqfI-vf"
 
 /**
- * 路由入口：只有外部动作用到这里（拉起手Q、占位提示），页面本身保持无状态。
+ * 路由入口：只有外部动作用到这里（拉起手Q、占位提示、更新检查与安装器拉起），页面本身保持无状态。
  *
  * 「服务协议」在旧版里会弹一个显示信息（HDR/亮度）的弹窗，属于误接：
  * 这里只保留占位提示，不再顺手弹无关弹窗。
  */
 @Composable
-fun AboutRoute(onBack: () -> Unit) {
+fun AboutRoute(
+    onBack: () -> Unit,
+    vm: AboutViewModel = viewModel()
+) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val state by vm.state.collectAsStateWithLifecycle()
     val msgPending = stringResource(R.string.about_pending)
     val msgQqMissing = stringResource(R.string.about_qq_missing)
+    val msgUpToDate = stringResource(R.string.update_up_to_date)
+    val msgBrowserFailed = stringResource(R.string.update_browser_open_failed)
+    val msgInstallFailed = stringResource(R.string.update_install_launch_failed)
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        vm.onInstallPermissionResult()
+    }
+
+    LaunchedEffect(lifecycleOwner, vm) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.events.collect { event ->
+                when (event) {
+                    AboutUpdateEvent.UpToDate ->
+                        ToastUtil.showToast(context, msgUpToDate)
+
+                    is AboutUpdateEvent.OpenUrl -> {
+                        val intent = Intent(Intent.ACTION_VIEW, event.url.toUri())
+                        runCatching { context.startActivity(intent) }
+                            .onFailure { ToastUtil.showToast(context, msgBrowserFailed) }
+                    }
+
+                    is AboutUpdateEvent.InstallApk -> {
+                        runCatching {
+                            val intent = GithubReleaseUpdater.buildInstallApkIntent(context, event.apkFile)
+                            context.startActivity(intent)
+                        }.onFailure { ToastUtil.showToast(context, msgInstallFailed) }
+                    }
+
+                    AboutUpdateEvent.RequestUnknownSourcesPermission -> {
+                        val intent = GithubReleaseUpdater.buildUnknownSourcesSettingsIntent(context)
+                        runCatching { unknownSourcesLauncher.launch(intent) }
+                            .onFailure { ToastUtil.showToast(context, msgInstallFailed) }
+                    }
+                }
+            }
+        }
+    }
 
     AboutScreen(
         version = BuildConfig.VERSION_NAME,
+        updateChecking = state.checking,
+        updateCheckedUpToDate = state.upToDateConfirmed,
         onBack = onBack,
         onJoinGroup = {
             val intent = Intent().setData(
@@ -67,16 +123,33 @@ fun AboutRoute(onBack: () -> Unit) {
             runCatching { context.startActivity(intent) }
                 .onFailure { ToastUtil.showToast(context, msgQqMissing) }
         },
-        onPending = { ToastUtil.showToast(context, msgPending) }
+        onPending = { ToastUtil.showToast(context, msgPending) },
+        onCheckUpdate = vm::checkForUpdate
+    )
+
+    AboutUpdateDialogHost(
+        dialog = state.dialog,
+        currentVersion = BuildConfig.VERSION_NAME,
+        onDismiss = vm::dismissDialog,
+        onStartDownload = vm::startDownload,
+        onOpenBrowser = vm::openBrowser,
+        onCancelDownload = vm::cancelDownload,
+        onRetryDownload = vm::startDownload,
+        onBackupBeforeInstall = vm::backupBeforeInstall,
+        onConfirmInstallAnyway = vm::confirmInstallAnyway,
+        onGoToInstallPermission = vm::requestInstallPermission
     )
 }
 
 @Composable
 fun AboutScreen(
     version: String,
+    updateChecking: Boolean = false,
+    updateCheckedUpToDate: Boolean = false,
     onBack: () -> Unit = {},
     onJoinGroup: () -> Unit = {},
     onPending: () -> Unit = {},
+    onCheckUpdate: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val c = LocalDyLikeColors.current
@@ -118,6 +191,19 @@ fun AboutScreen(
                 title = stringResource(R.string.about_app_record),
                 value = stringResource(R.string.about_app_record_none),
                 onClick = onPending
+            )
+            HorizontalDivider(color = c.hairline, modifier = Modifier.padding(horizontal = 20.dp))
+            InfoRow(
+                title = stringResource(R.string.about_check_update),
+                value = stringResource(
+                    when {
+                        updateChecking -> R.string.about_check_update_checking
+                        updateCheckedUpToDate -> R.string.about_check_update_latest
+                        else -> R.string.about_check_update_action
+                    }
+                ),
+                highlight = true,
+                onClick = { if (!updateChecking) onCheckUpdate() }
             )
             Spacer(Modifier.height(20.dp))
             SettingsNoteLine(stringResource(R.string.settings_about_feedback_desc))

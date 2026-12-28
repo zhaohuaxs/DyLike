@@ -27,7 +27,6 @@ import me.lingci.dy.player.room.entity.MediaShuffleStateEntity
 import me.lingci.dy.player.room.entity.PlayHistory
 import me.lingci.dy.player.room.entity.Playlist
 import me.lingci.dy.player.room.entity.PlaylistItem
-import me.lingci.dy.player.util.AppUtil
 import me.lingci.dy.player.util.LibraryCompat
 import me.lingci.dy.player.util.SpUtil
 import me.lingci.dy.player.util.refreshLibraryMetadata
@@ -106,52 +105,7 @@ class BackupsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun performBackup(): String {
-        val data = JSONObject()
-        data.putValue("backupType", "dy_like")
-        // v3 备份：媒体库/历史/收藏/播放列表走 Room 表快照导出（schema_version 对齐当前目标版本），
-        // 旧的 4 个 SP JSON 字段不再导出（迁移后 SP 停写，仅剩回滚价值，不可作为数据源）
-        data.putValue("schema_version", MigrationChecker.TARGET_SCHEMA_VERSION)
-        data.putValue("exported_at", System.currentTimeMillis())
-        // 播放内核单列保留：只认这两个顶层字段的旧版本恢复端还能读回内核设置，
-        // 其余配置一律以 spAll 为准，不再逐 key 双写
-        // 先走一次 getter，把 videoPlayerExo → videoPlayerCore 的一次性迁移落进 SP，保证快照完整
-        val longCore = sp.videoPlayerCore
-        val shortCore = sp.shortVideoPlayerCore
-        data.putValue("videoPlayerCore", longCore)
-        data.putValue("shortVideoPlayerCore", shortCore)
-        // SP 整体快照：整份 preferences 带类型标注导出。
-        // 新增偏好字段自动纳入，不需要再到备份代码里补一行（旧实现要改导出+导入两处）
-        data.putValue("spAll", SpBackupCodec.encode(sp))
-        // 弹幕绑定等 per-video 数据在 info/*.json 里，按原文打包
-        context.getExternalFilesDir("info")?.list()?.let { list ->
-            val playInfoList = JSONObject()
-            for (path in list) {
-                File(context.getExternalFilesDir("info"), path).let { file ->
-                    if (file.exists()) {
-                        playInfoList.putValue(file.name, file.readText())
-                    }
-                }
-            }
-            data.putValue("playInfoList", playInfoList)
-        }
-        // Room 表快照：9 表全量导出，逐表 JSON 字符串存储（恢复端 JsonUtil.toList 还原）
-        val tables = JSONObject()
-        tables.putValue("source_data", JsonUtil.toJsonString(DatabaseManager.sourceDataDao.list()))
-        tables.putValue("media_data", JsonUtil.toJsonString(DatabaseManager.mediaDataDao.list()))
-        tables.putValue("video_data", JsonUtil.toJsonString(DatabaseManager.videoDataDao.list()))
-        tables.putValue("play_history", JsonUtil.toJsonString(DatabaseManager.playHistoryDao.list()))
-        tables.putValue("favorite", JsonUtil.toJsonString(DatabaseManager.favoriteDao.list()))
-        tables.putValue("playlist", JsonUtil.toJsonString(DatabaseManager.playlistDao.list()))
-        tables.putValue("playlist_item", JsonUtil.toJsonString(DatabaseManager.playlistItemDao.list()))
-        tables.putValue("media_shuffle_state", JsonUtil.toJsonString(DatabaseManager.shuffleStateDao.list()))
-        tables.putValue("app_meta", JsonUtil.toJsonString(DatabaseManager.appMetaDao.list()))
-        data.putValue("tables", tables)
-
-        val filename = "dy_backup_${AppUtil.formatNow()}.json"
-        FileOperator.writeText(FileOperator.buildDownFile("DyLike", filename), data.toJsonStr())
-        return filename
-    }
+    private suspend fun performBackup(): String = AppBackupExporter.exportToDownloads(context)
 
     private suspend fun performRestore(filePath: String): BackupsEvent {
         val data = JSONObject(FileOperator.readText(filePath))
