@@ -54,7 +54,8 @@ fun AboutUpdateDialogHost(
             currentVersion = currentVersion,
             onDismiss = onDismiss,
             onDownload = { onStartDownload(dialog.info) },
-            onOpenBrowser = { onOpenBrowser(dialog.info.htmlUrl) }
+            onOpenBrowser = { onOpenBrowser(dialog.info.htmlUrl) },
+            onOpenUrl = onOpenBrowser
         )
 
         is AboutUpdateDialogState.Downloading -> DownloadingUpdateDialog(
@@ -89,7 +90,8 @@ private fun AvailableUpdateDialog(
     currentVersion: String,
     onDismiss: () -> Unit,
     onDownload: () -> Unit,
-    onOpenBrowser: () -> Unit
+    onOpenBrowser: () -> Unit,
+    onOpenUrl: (String) -> Unit
 ) {
     val c = LocalDyLikeColors.current
     val hasApk = info.apkAsset != null
@@ -121,14 +123,21 @@ private fun AvailableUpdateDialog(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp)
+                        .heightIn(max = 340.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    Text(
-                        text = info.releaseNotes.ifBlank { stringResource(R.string.update_no_notes) },
-                        color = c.textSecondary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    if (info.releaseNotes.isNotBlank()) {
+                        ReleaseNotesMarkdownView(
+                            markdown = info.releaseNotes,
+                            onOpenUrl = onOpenUrl
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.update_no_notes),
+                            color = c.textSecondary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
                 if (hasApk) {
                     Spacer(Modifier.height(12.dp))
